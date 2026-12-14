@@ -1,4 +1,4 @@
-modules = ["nodejs-22", "postgresql-16"]
+modules = ["nodejs-20", "web"]
 run = "npm run replit"
 
 [env]
@@ -15,3 +15,11 @@ externalPort = 80
 deploymentTarget = "vm"
 build = ["sh", "-c", "npm ci --include=dev && npm run build"]
 run = ["sh", "-c", "npm run start"]
+
+[nix]
+channel = "stable-25_05"
+
+[userenv]
+
+[userenv.shared]
+ADMIN_USERNAME = "tamuka"
