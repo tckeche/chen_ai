@@ -7,13 +7,15 @@ import { Glyph } from "../components/Glyph";
 import { ErrorNote, Loading } from "../components/States";
 import { plural } from "../format";
 
-type KeyName = "anthropic" | "openai" | "e2b";
+type KeyName = "e2b";
 
 const KEY_ROWS: { name: KeyName; label: string }[] = [
-  { name: "anthropic", label: "Anthropic" },
-  { name: "openai", label: "OpenAI" },
   { name: "e2b", label: "E2B" },
 ];
+const PROVIDER_KEY_ROWS = [
+  { name: "anthropic", label: "Anthropic", envName: "ANTHROPIC_API_KEY" },
+  { name: "openai", label: "OpenAI", envName: "OPENAI_API_KEY" },
+] as const;
 
 const RUNNERS: { kind: RunnerKind; label: string; note: string }[] = [
   { kind: "docker", label: "Docker", note: "On this machine." },
@@ -73,7 +75,7 @@ export function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [keyInput, setKeyInput] = useState<Record<KeyName, string>>({ anthropic: "", openai: "", e2b: "" });
+  const [keyInput, setKeyInput] = useState<Record<KeyName, string>>({ e2b: "" });
   const [keyBusy, setKeyBusy] = useState<KeyName | null>(null);
   const [keyError, setKeyError] = useState<string | null>(null);
   const [tests, setTests] = useState<Partial<Record<TestTarget, TestResult>>>({});
@@ -200,7 +202,7 @@ export function SettingsPage() {
       <header className="page-head">
         <div>
           <h1 className="h1">Settings</h1>
-          <p className="lede">Paste your keys once. They are stored encrypted and never shown again.</p>
+          <p className="lede">Provider keys come from Replit Secrets. The E2B key stays encrypted in app settings.</p>
         </div>
       </header>
 
@@ -212,7 +214,41 @@ export function SettingsPage() {
         </datalist>
       ))}
 
-      <section className="block" aria-label="API keys">
+      <section className="block" aria-label="Provider API keys">
+        <div className="section-head">
+          <h2 className="h2">Provider API keys</h2>
+          <p className="hint">Add these names in Replit Secrets. The app does not save these keys in its database.</p>
+        </div>
+        <ul className="keys">
+          {PROVIDER_KEY_ROWS.map((row) => {
+            const status = settings.keys[row.name];
+            const result = tests[row.name];
+            return (
+              <li key={row.name} className="key-row">
+                <div className="key-head">
+                  <h3 className="key-name">{row.label}</h3>
+                  <span className={`yesno ${status.set ? "is-yes" : "is-no"}`}>
+                    <Glyph name={status.set ? "check" : "dash"} size={13} />
+                    {status.set ? "Set in Replit Secrets" : "Not set in Replit Secrets"}
+                  </span>
+                </div>
+                <p className="hint"><code>{row.envName}</code></p>
+                <div className="key-controls">
+                  <button type="button" className="btn" disabled={!status.set || testing === row.name} onClick={() => void runTest(row.name)}>
+                    {testing === row.name ? "Testing" : "Test"}
+                  </button>
+                </div>
+                {result && <TestLine result={result} />}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+
+      <section className="block" aria-label="E2B API key">
+        <div className="section-head">
+          <h2 className="h2">E2B API key</h2>
+        </div>
         {keyError && <ErrorNote message={keyError} />}
         <ul className="keys">
           {KEY_ROWS.map((row) => {

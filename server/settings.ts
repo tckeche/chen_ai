@@ -5,6 +5,10 @@ import { j, one, q } from "./db.js";
 
 export type KeyName = "anthropic" | "openai" | "e2b";
 const KEY_NAMES: KeyName[] = ["anthropic", "openai", "e2b"];
+const PROVIDER_ENV_KEYS: Partial<Record<KeyName, string>> = {
+  anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
+};
 
 /** Weakest first, the order Tamuka named: 2 Haiku, 2 Luna, 2 Sol, 1 Opus, 1 Astra. */
 export const DEFAULT_LINEUP: LineupSlot[] = [
@@ -35,6 +39,9 @@ async function write(key: string, value: unknown): Promise<void> {
 
 /** Plain API key for server-side use only. Never send the return value to a client or a log. */
 export async function getKey(name: KeyName): Promise<string | null> {
+  const envName = PROVIDER_ENV_KEYS[name];
+  if (envName) return process.env[envName]?.trim() || null;
+
   const sealed = await read<{ sealed: string } | null>(`key:${name}`, null);
   if (!sealed) return null;
   try {
@@ -48,7 +55,7 @@ export async function getSettings(): Promise<Settings> {
   const keys = {} as Settings["keys"];
   for (const name of KEY_NAMES) {
     const key = await getKey(name);
-    keys[name] = { set: !!key, hint: key ? key.slice(-4) : null };
+    keys[name] = { set: !!key, hint: name === "e2b" && key ? key.slice(-4) : null };
   }
   return {
     keys,
@@ -64,6 +71,7 @@ const clamp = (n: unknown, lo: number, hi: number, fallback: number) =>
 
 export async function updateSettings(update: SettingsUpdate): Promise<Settings> {
   for (const name of KEY_NAMES) {
+    if (name !== "e2b") continue; // Provider keys are configured through Replit Secrets only.
     const value = update.keys?.[name];
     if (value === null) await q("delete from settings where key = $1", [`key:${name}`]);
     else if (typeof value === "string" && value.trim()) await write(`key:${name}`, { sealed: seal(value.trim()) });
