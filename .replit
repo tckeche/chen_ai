@@ -22,7 +22,6 @@ channel = "stable-25_05"
 [userenv]
 
 [userenv.shared]
-ADMIN_USERNAME = "tamuka"
 
 [workflows]
 runButton = "Project"
