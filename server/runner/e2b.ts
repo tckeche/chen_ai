@@ -14,7 +14,7 @@ const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 async function requireKey(): Promise<string> {
   const key = await getKey("e2b");
-  if (!key) throw new Error("No E2B API key is saved. Add it in Settings.");
+  if (!key) throw new Error("E2B_API_KEY is not set in Replit Secrets.");
   return key;
 }
 

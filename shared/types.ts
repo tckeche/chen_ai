@@ -42,8 +42,6 @@ export interface Settings {
 }
 
 export interface SettingsUpdate {
-  /** string sets a key, null clears it, undefined leaves it alone */
-  keys?: Partial<Record<"e2b", string | null>>;
   runner?: RunnerKind;
   lineup?: LineupSlot[];
   analyst?: Settings["analyst"];

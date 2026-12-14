@@ -2,19 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import type { Effort, LineupSlot, Provider, RunnerKind, Settings } from "@shared/types";
 import { api, errorMessage } from "../api";
 import type { TestResult, TestTarget } from "../api";
-import { ConfirmButton } from "../components/ConfirmButton";
 import { Glyph } from "../components/Glyph";
 import { ErrorNote, Loading } from "../components/States";
 import { plural } from "../format";
 
-type KeyName = "e2b";
+type KeyName = "anthropic" | "openai" | "e2b";
 
-const KEY_ROWS: { name: KeyName; label: string }[] = [
-  { name: "e2b", label: "E2B" },
-];
-const PROVIDER_KEY_ROWS = [
+const KEY_ROWS: { name: KeyName; label: string; envName: string }[] = [
   { name: "anthropic", label: "Anthropic", envName: "ANTHROPIC_API_KEY" },
   { name: "openai", label: "OpenAI", envName: "OPENAI_API_KEY" },
+  { name: "e2b", label: "E2B", envName: "E2B_API_KEY" },
 ] as const;
 
 const RUNNERS: { kind: RunnerKind; label: string; note: string }[] = [
@@ -75,9 +72,6 @@ export function SettingsPage() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [keyInput, setKeyInput] = useState<Record<KeyName, string>>({ e2b: "" });
-  const [keyBusy, setKeyBusy] = useState<KeyName | null>(null);
-  const [keyError, setKeyError] = useState<string | null>(null);
   const [tests, setTests] = useState<Partial<Record<TestTarget, TestResult>>>({});
   const [testing, setTesting] = useState<TestTarget | null>(null);
   const [saving, setSaving] = useState(false);
@@ -129,21 +123,6 @@ export function SettingsPage() {
   };
   const editSlot = (index: number, change: Partial<LineupSlot>) =>
     edit({ lineup: draft.lineup.map((slot, i) => (i === index ? { ...slot, ...change } : slot)) });
-
-  const putKey = async (name: KeyName, value: string | null) => {
-    setKeyBusy(name);
-    setKeyError(null);
-    try {
-      const { settings: updated } = await api.updateSettings({ keys: { [name]: value } });
-      setSettings({ ...settings, keys: updated.keys });
-      setKeyInput((current) => ({ ...current, [name]: "" }));
-      setTests((current) => ({ ...current, [name]: undefined }));
-    } catch (failure) {
-      setKeyError(errorMessage(failure));
-    } finally {
-      setKeyBusy(null);
-    }
-  };
 
   const runTest = async (target: TestTarget) => {
     setTesting(target);
@@ -202,7 +181,7 @@ export function SettingsPage() {
       <header className="page-head">
         <div>
           <h1 className="h1">Settings</h1>
-          <p className="lede">Provider keys come from Replit Secrets. The E2B key stays encrypted in app settings.</p>
+          <p className="lede">All API keys come from Replit Secrets and are not saved in app settings.</p>
         </div>
       </header>
 
@@ -214,13 +193,13 @@ export function SettingsPage() {
         </datalist>
       ))}
 
-      <section className="block" aria-label="Provider API keys">
+      <section className="block" aria-label="API keys">
         <div className="section-head">
-          <h2 className="h2">Provider API keys</h2>
-          <p className="hint">Add these names in Replit Secrets. The app does not save these keys in its database.</p>
+          <h2 className="h2">API keys</h2>
+          <p className="hint">Add these names in Replit Secrets. The app does not save API keys in its database.</p>
         </div>
         <ul className="keys">
-          {PROVIDER_KEY_ROWS.map((row) => {
+          {KEY_ROWS.map((row) => {
             const status = settings.keys[row.name];
             const result = tests[row.name];
             return (
@@ -232,60 +211,10 @@ export function SettingsPage() {
                     {status.set ? "Set in Replit Secrets" : "Not set in Replit Secrets"}
                   </span>
                 </div>
-                <p className="hint"><code>{row.envName}</code></p>
+                <p className="hint">
+                  <code>{row.envName}</code>
+                </p>
                 <div className="key-controls">
-                  <button type="button" className="btn" disabled={!status.set || testing === row.name} onClick={() => void runTest(row.name)}>
-                    {testing === row.name ? "Testing" : "Test"}
-                  </button>
-                </div>
-                {result && <TestLine result={result} />}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      <section className="block" aria-label="E2B API key">
-        <div className="section-head">
-          <h2 className="h2">E2B API key</h2>
-        </div>
-        {keyError && <ErrorNote message={keyError} />}
-        <ul className="keys">
-          {KEY_ROWS.map((row) => {
-            const status = settings.keys[row.name];
-            const busy = keyBusy === row.name;
-            const result = tests[row.name];
-            return (
-              <li key={row.name} className="key-row">
-                <div className="key-head">
-                  <h3 className="key-name">{row.label}</h3>
-                  <span className={`yesno ${status.set ? "is-yes" : "is-no"}`}>
-                    <Glyph name={status.set ? "check" : "dash"} size={13} />
-                    {status.set ? (status.hint ? `Saved, ends in ${status.hint}` : "Saved") : "Not set yet"}
-                  </span>
-                </div>
-                <div className="key-controls">
-                  <label className="visually-hidden" htmlFor={`key-${row.name}`}>
-                    New {row.label} key
-                  </label>
-                  <input
-                    id={`key-${row.name}`}
-                    className="input-mono"
-                    type="password"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={status.set ? "Paste a new key to replace it" : "Paste the key"}
-                    value={keyInput[row.name]}
-                    onChange={(event) => setKeyInput({ ...keyInput, [row.name]: event.target.value })}
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    disabled={busy || !keyInput[row.name].trim()}
-                    onClick={() => void putKey(row.name, keyInput[row.name].trim())}
-                  >
-                    {busy ? "Saving" : "Save"}
-                  </button>
                   <button type="button" className="btn" disabled={!status.set || testing === row.name} onClick={() => void runTest(row.name)}>
                     {testing === row.name ? "Testing" : "Test"}
                   </button>
@@ -488,28 +417,6 @@ export function SettingsPage() {
           </div>
         </div>
       </section>
-
-      {KEY_ROWS.some((row) => settings.keys[row.name].set) && (
-        <section className="block" aria-labelledby="remove-title">
-          <div className="section-head">
-            <h2 id="remove-title" className="h2">
-              Remove a saved key
-            </h2>
-          </div>
-          <div className="remove-keys">
-            {KEY_ROWS.filter((row) => settings.keys[row.name].set).map((row) => (
-              <ConfirmButton
-                key={row.name}
-                label={`Remove ${row.label} key`}
-                prompt={`Remove the ${row.label} key?`}
-                confirmLabel="Remove"
-                disabled={keyBusy === row.name}
-                onConfirm={() => putKey(row.name, null)}
-              />
-            ))}
-          </div>
-        </section>
-      )}
 
       <div className={`savebar${dirty ? " is-dirty" : ""}`} role="region" aria-label="Save settings">
         <p className="savebar-state" aria-live="polite">

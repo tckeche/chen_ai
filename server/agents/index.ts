@@ -8,8 +8,8 @@ export async function createSession(opts: Omit<SessionOptions, "apiKey">): Promi
   if (opts.provider === "mock") return mockSession({ ...opts, apiKey: null });
   const apiKey = await getKey(opts.provider);
   if (!apiKey) {
-    const name = opts.provider === "anthropic" ? "Anthropic" : "OpenAI";
-    throw new MissingKeyError(`No ${name} API key is saved. Add it in Settings.`);
+    const envName = opts.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
+    throw new MissingKeyError(`${envName} is not set in Replit Secrets.`);
   }
   return opts.provider === "anthropic" ? anthropicSession({ ...opts, apiKey }) : openaiSession({ ...opts, apiKey });
 }
