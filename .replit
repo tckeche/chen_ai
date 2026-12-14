@@ -1,0 +1,17 @@
+modules = ["nodejs-22", "postgresql-16"]
+run = "npm run replit"
+
+[env]
+NODE_ENV = "production"
+CHEN_RUNNER = "e2b"
+PORT = "5000"
+
+[[ports]]
+localPort = 5000
+externalPort = 80
+
+[deployment]
+# A battery runs inside the server for up to an hour, so it needs a machine that stays up.
+deploymentTarget = "vm"
+build = ["sh", "-c", "npm ci --include=dev && npm run build"]
+run = ["sh", "-c", "npm run start"]

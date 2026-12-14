@@ -1,0 +1,52 @@
+{
+  "name": "chen-ai",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Chen-AI: run a Realm task package through a battery of model agents before you submit it.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "concurrently -n api,web \"tsx watch server/index.ts\" \"vite\"",
+    "build": "vite build && tsc -p tsconfig.server.json",
+    "start": "node dist/server/index.js",
+    "typecheck": "tsc -p tsconfig.server.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "test": "vitest run",
+    "sample": "tsx scripts/make-sample.ts",
+    "demo": "tsx scripts/demo.ts",
+    "replit": "npm ci --include=dev && npm run build && npm run start"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@electric-sql/pglite": "^0.6.3",
+    "adm-zip": "^0.6.1",
+    "cookie-parser": "^1.4.7",
+    "e2b": "^2.68.0",
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "openai": "^7.74.0",
+    "pg": "^8.23.1",
+    "smol-toml": "^1.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/adm-zip": "^0.5.8",
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "concurrently": "^10.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  }
+}

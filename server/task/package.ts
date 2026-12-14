@@ -1,0 +1,168 @@
+import AdmZip from "adm-zip";
+import path from "node:path";
+import { parse as parseToml } from "smol-toml";
+import type { Finding, TaskFile, TaskMeta } from "../../shared/types.js";
+
+export class TaskPackageError extends Error {}
+
+export interface PackageFile {
+  path: string; // relative to the task root, forward slashes
+  data: Buffer;
+  mode: number;
+}
+
+export interface TaskPackage {
+  meta: TaskMeta;
+  instruction: string;
+  files: PackageFile[];
+  warnings: Finding[];
+  /** Verifier artifact paths from task.toml, when the verifier runs in its own container. */
+  artifacts: string[];
+  /** A prebuilt image named in task.toml, used when there is no Dockerfile. */
+  dockerImage: string | null;
+}
+
+const MAX_ENTRIES = 20_000;
+const MAX_UNPACKED = 1024 * 1024 * 1024;
+
+const first = (...values: unknown[]) => values.find((v) => v !== undefined && v !== null && v !== "");
+const num = (v: unknown, fallback: number) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : fallback);
+
+/** "4G", "512M", 4096 (MB) all become megabytes. */
+function toMb(v: unknown): number | null {
+  if (v === undefined || v === null || v === "") return null;
+  if (typeof v === "number") return v;
+  const m = /^([\d.]+)\s*([kmgt])?i?b?$/i.exec(String(v).trim());
+  if (!m) return null;
+  const scale = { k: 1 / 1024, m: 1, g: 1024, t: 1024 * 1024 }[(m[2] ?? "m").toLowerCase() as "k" | "m" | "g" | "t"];
+  return Math.round(Number(m[1]) * scale);
+}
+
+/**
+ * Reads a Realm task zip (the Harbor / Terminal-Bench layout: instruction.md, task.toml,
+ * environment/, solution/, tests/). The task may sit at the zip root or one or two folders down.
+ */
+export function readTaskZip(zip: Buffer, fallbackName: string): TaskPackage {
+  let entries;
+  try {
+    entries = new AdmZip(zip).getEntries();
+  } catch {
+    throw new TaskPackageError("That file is not a readable zip.");
+  }
+  if (entries.length > MAX_ENTRIES) throw new TaskPackageError("The zip has too many files to be a single task.");
+
+  const names = entries.filter((e) => !e.isDirectory).map((e) => e.entryName.replace(/\\/g, "/"));
+  const instructionPaths = names
+    .filter((n) => path.posix.basename(n) === "instruction.md" && !n.includes("__MACOSX"))
+    .sort((a, b) => a.split("/").length - b.split("/").length);
+  const rootEntry = instructionPaths.find((p) => names.includes(path.posix.join(path.posix.dirname(p), "task.toml")));
+  if (!rootEntry) {
+    throw new TaskPackageError(
+      "No task found in the zip. A task folder needs instruction.md and task.toml side by side.",
+    );
+  }
+  const root = path.posix.dirname(rootEntry) === "." ? "" : path.posix.dirname(rootEntry) + "/";
+
+  const files: PackageFile[] = [];
+  let unpacked = 0;
+  for (const entry of entries) {
+    if (entry.isDirectory) continue;
+    const name = entry.entryName.replace(/\\/g, "/");
+    if (!name.startsWith(root) || name.includes("__MACOSX") || name.endsWith(".DS_Store")) continue;
+    const rel = path.posix.normalize(name.slice(root.length));
+    if (rel.startsWith("..") || path.posix.isAbsolute(rel)) throw new TaskPackageError("The zip contains an unsafe file path.");
+    const data = entry.getData();
+    unpacked += data.length;
+    if (unpacked > MAX_UNPACKED) throw new TaskPackageError("The task unpacks to more than 1 GB.");
+    const unixMode = (entry.header.attr >>> 16) & 0o777;
+    files.push({ path: rel, data, mode: unixMode || (rel.endsWith(".sh") ? 0o755 : 0o644) });
+  }
+
+  const get = (p: string) => files.find((f) => f.path === p)?.data.toString("utf8") ?? null;
+  const has = (p: string) => files.some((f) => f.path === p);
+  const instruction = get("instruction.md") ?? "";
+
+  let toml: Record<string, any> = {};
+  const warnings: Finding[] = [];
+  try {
+    toml = parseToml(get("task.toml") ?? "") as Record<string, any>;
+  } catch (err) {
+    warnings.push({
+      severity: "blocker",
+      title: "task.toml does not parse",
+      detail: String((err as Error).message).split("\n")[0],
+      fix: "Fix the TOML syntax, then upload again. Default timeouts were used meanwhile.",
+    });
+  }
+  const md = toml.metadata ?? {};
+  const env = toml.environment ?? {};
+  const agent = toml.agent ?? {};
+  const verifier = toml.verifier ?? {};
+
+  const dockerfile = get("environment/Dockerfile");
+  const workdirMatches = dockerfile ? [...dockerfile.matchAll(/^\s*WORKDIR\s+(\S+)/gim)] : [];
+  const workdir = workdirMatches.length ? workdirMatches[workdirMatches.length - 1][1] : "/app";
+  const internet = first(env.allow_internet, env.network_access, env.internet, toml.allow_internet);
+  const separateVerifier =
+    String(first(verifier.environment_mode, toml.environment_mode) ?? "").toLowerCase() === "separate" &&
+    has("tests/Dockerfile");
+
+  const meta: TaskMeta = {
+    name: String(first(toml.name, md.name, toml.task?.name, fallbackName)),
+    category: (first(md.category, toml.category) as string) ?? null,
+    difficulty: (first(md.difficulty, toml.difficulty) as string) ?? null,
+    agentTimeoutSec: num(first(agent.timeout_sec, toml.max_agent_timeout_sec), 900),
+    verifierTimeoutSec: num(first(verifier.timeout_sec, toml.max_test_timeout_sec), 600),
+    buildTimeoutSec: num(env.build_timeout_sec, 1800),
+    cpus: Number(first(env.cpus, env.cpu_count)) || null,
+    memoryMb: toMb(first(env.memory_mb, env.memory)),
+    allowInternet: internet === undefined ? true : internet === true || internet === "true",
+    workdir,
+    hasSolution: has("solution/solve.sh"),
+    separateVerifier,
+  };
+
+  // Static checks: things that are wrong before any model runs.
+  const add = (severity: Finding["severity"], title: string, detail: string, fix: string | null) =>
+    warnings.push({ severity, title, detail, fix });
+
+  if (!instruction.trim()) add("blocker", "instruction.md is empty", "Agents would have nothing to do.", "Write the instruction.");
+  if (!dockerfile && !env.docker_image)
+    add("blocker", "No environment to build", "There is no environment/Dockerfile and task.toml names no docker_image.", "Add environment/Dockerfile.");
+  if (!has("tests/test.sh"))
+    add("blocker", "tests/test.sh is missing", "Nothing can score an attempt.", "Add tests/test.sh that writes the reward.");
+  else if (!/reward/.test(get("tests/test.sh") ?? ""))
+    add("major", "test.sh never mentions a reward file", "The verifier reads /logs/verifier/reward.txt. This script does not appear to write it.", "End test.sh by writing 1 or 0 to /logs/verifier/reward.txt.");
+  if (!meta.hasSolution)
+    add("major", "solution/solve.sh is missing", "The oracle check cannot prove the task is solvable.", "Add the reference solution.");
+  if (dockerfile && /^\s*(COPY|ADD)\s+[^\n]*\b(tests|solution)\b/im.test(dockerfile))
+    add("blocker", "The Dockerfile copies tests or the solution into the image", "An agent could read the answers inside its container.", "Remove that COPY line. Tests and solution are mounted only when needed.");
+  if (dockerfile && /^\s*FROM\s+\S+:latest\b/im.test(dockerfile))
+    add("minor", "Base image uses the latest tag", "The environment can change between builds.", "Pin the base image to a version or digest.");
+  const words = instruction.split(/\s+/).filter(Boolean).length;
+  if (words > 0 && (words < 150 || words > 300))
+    add("minor", `Instruction is ${words} words`, "The house rule is 150 to 300 words, about 250.", words < 150 ? "Check every graded requirement is stated." : "Trim it without dropping a graded requirement.");
+  if (/[–—]/.test(instruction))
+    add("minor", "Instruction contains long dashes", "Em and en dashes read as machine written.", "Replace them with commas or full stops.");
+  if (toml.task_id === "" || md.task_id === "")
+    add("note", "task_id is still empty in task.toml", "Realm needs the id from the task URL before you submit.", "Fill it in after creating the task in Realm.");
+
+  const artifacts = [verifier.artifacts, toml.artifacts, env.artifacts].find(Array.isArray) as unknown[] | undefined;
+  return {
+    meta,
+    instruction,
+    files,
+    warnings,
+    artifacts: (artifacts ?? []).map((a) => (typeof a === "string" ? a : (a as any)?.path)).filter(Boolean),
+    dockerImage: env.docker_image ? String(env.docker_image) : null,
+  };
+}
+
+export function listFiles(pkg: TaskPackage): TaskFile[] {
+  return pkg.files.map((f) => ({ path: f.path, size: f.data.length })).sort((a, b) => a.path.localeCompare(b.path));
+}
+
+export function filesUnder(pkg: TaskPackage, dir: string): PackageFile[] {
+  const prefix = dir.replace(/\/$/, "") + "/";
+  return pkg.files.filter((f) => f.path.startsWith(prefix)).map((f) => ({ ...f, path: f.path.slice(prefix.length) }));
+}
