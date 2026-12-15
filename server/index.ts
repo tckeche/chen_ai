@@ -8,10 +8,12 @@ import { config } from "./config.js";
 import { initDb } from "./db.js";
 import { failInterrupted } from "./engine/store.js";
 import { adminRouter } from "./routes/admin.js";
+import { seedDefaultSettings } from "./settings.js";
 import { tasksRouter } from "./routes/tasks.js";
 
 export async function createApp() {
   await initDb();
+  await seedDefaultSettings();
   await ensureAdmin();
   await failInterrupted();
 

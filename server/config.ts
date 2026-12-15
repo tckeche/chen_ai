@@ -27,6 +27,5 @@ export const config = {
   secret: loadSecret(),
   adminUsername: (process.env.ADMIN_USERNAME ?? "admin").trim().toLowerCase(),
   adminPassword: process.env.ADMIN_PASSWORD?.trim() || null,
-  defaultRunner: (process.env.CHEN_RUNNER ?? "docker") as "docker" | "e2b" | "mock",
   maxUploadBytes: 200 * 1024 * 1024,
 };

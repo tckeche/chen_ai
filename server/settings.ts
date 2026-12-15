@@ -1,5 +1,4 @@
 import type { LineupSlot, Settings, SettingsUpdate } from "../shared/types.js";
-import { config } from "./config.js";
 import { j, one, q } from "./db.js";
 
 export type KeyName = "anthropic" | "openai" | "e2b";
@@ -20,11 +19,21 @@ export const DEFAULT_LINEUP: LineupSlot[] = [
 ];
 
 const DEFAULTS = {
-  runner: config.defaultRunner,
+  runner: "e2b" as Settings["runner"],
   lineup: DEFAULT_LINEUP,
-  analyst: { provider: "anthropic", model: "claude-opus-5-5" } as Settings["analyst"],
+  analyst: { provider: "openai", model: "gpt-6-sol" } as Settings["analyst"],
   limits: { maxTurns: 150, concurrency: 4, maxAgentMinutes: 60 },
 };
+
+/** Fill only missing non-secret settings; existing production choices remain authoritative. */
+export async function seedDefaultSettings(): Promise<void> {
+  for (const [key, value] of Object.entries(DEFAULTS)) {
+    await q(
+      "insert into settings (key, value) values ($1, $2::jsonb) on conflict (key) do nothing",
+      [key, j(value)],
+    );
+  }
+}
 
 async function read<T>(key: string, fallback: T): Promise<T> {
   const row = await one<{ value: T }>("select value from settings where key = $1", [key]);
