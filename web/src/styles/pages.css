@@ -773,26 +773,35 @@
 
 .lineup-row {
   display: grid;
-  grid-template-columns: minmax(90px, 1fr) 130px minmax(160px, 2fr) 84px 110px auto;
+  grid-template-columns: 150px minmax(0, 1fr) 130px;
   align-items: end;
-  gap: 10px;
+  gap: 10px 14px;
   padding: 12px 14px;
   background: var(--plate);
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
 
-.lineup-row:not(:first-child) .field label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+.lineup-who {
+  display: flex;
+  flex-direction: column;
+  align-self: center;
 }
 
-.lineup-remove {
-  min-height: 38px;
+.lineup-name {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.lineup-fixed {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.lineup-help {
+  margin-bottom: 12px;
 }
 
 .total {
@@ -837,25 +846,7 @@
   }
 
   .lineup-row {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .lineup-row:not(:first-child) .field label {
-    position: static;
-    width: auto;
-    height: auto;
-    clip: auto;
-  }
-
-  .lineup-model {
-    grid-column: span 2;
-  }
-
-  .lineup-label {
-    grid-column: span 1;
-  }
-
-  .lineup-remove {
-    align-self: end;
+    grid-template-columns: 1fr;
+    align-items: stretch;
   }
 }

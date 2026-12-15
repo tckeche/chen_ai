@@ -259,24 +259,38 @@
   text-align: center;
 }
 
-/* The rack */
+/* The rack: one block per ladder stage. */
 
 .rack {
-  display: flex;
-  gap: 18px;
+  display: grid;
+  gap: 22px;
 }
 
-.rack-group {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+.rack-stage {
   min-width: 0;
+}
+
+.rack-title {
+  margin-bottom: 8px;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+/* A stage that never ran: one quiet line, not a row of empty strips. */
+.rack-locked {
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  color: var(--ink-3);
+  font-size: 14.5px;
 }
 
 .rack-strips {
   display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 8px;
-  flex: 1;
 }
 
 .strip-cell {
@@ -330,7 +344,7 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  height: 84px;
+  height: 64px;
   border: 1.5px solid var(--tone);
   border-radius: 2px;
   background: var(--tone-soft);
@@ -363,6 +377,7 @@
 }
 
 .lamp-queued,
+.lamp-skipped,
 .lamp-cancelled {
   border: 1.5px dashed var(--line-strong);
   background: transparent;
@@ -385,6 +400,20 @@
   height: 4px;
   background: linear-gradient(90deg, transparent, var(--blue) 50%, transparent);
   animation: scan 1.6s linear infinite;
+}
+
+.strip-verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.strip-tries {
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
 }
 
 .strip-foot {
@@ -437,27 +466,15 @@
   white-space: nowrap;
 }
 
-/* Narrow: attempts become rows, status block on the left. */
+/* Narrow: runs become rows, status block on the left. */
 @media (max-width: 1000px) {
-  .rack {
-    flex-direction: column;
-    gap: 18px;
-  }
-
-  .rack-group {
-    flex: none !important;
-  }
-
   .rack-strips {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: 1fr;
   }
 
   .strip {
     display: grid;
     grid-template-columns: 104px minmax(0, 1fr);
-    grid-template-areas:
-      "lamp no"
-      "lamp foot";
     align-content: center;
     gap: 4px 14px;
     padding: 8px;
@@ -467,13 +484,13 @@
     transform: none;
   }
 
-  .strip-no {
-    grid-area: no;
-    align-self: end;
+  .strip > * {
+    grid-column: 2;
   }
 
-  .lamp {
-    grid-area: lamp;
+  .strip > .lamp {
+    grid-column: 1;
+    grid-row: 1 / span 3;
     height: 100%;
     min-height: 64px;
   }
@@ -482,11 +499,93 @@
     width: 20px;
     height: 20px;
   }
+}
 
-  .strip-foot {
-    grid-area: foot;
-    align-self: start;
+/* The ladder: three rows under the verdict. */
+
+.ladder {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--plate);
+}
+
+.ladder-row {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1.5fr) minmax(0, 1fr) 150px;
+  align-items: center;
+  gap: 4px 18px;
+  padding: 10px 14px;
+}
+
+.ladder-row + .ladder-row {
+  border-top: 1px solid var(--line);
+}
+
+.ladder-row.is-locked {
+  color: var(--ink-3);
+}
+
+.ladder-stage {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+.ladder-main,
+.ladder-count {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ladder-models {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.ladder-rule,
+.ladder-each {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.ladder-count strong {
+  font-weight: 600;
+}
+
+.ladder-state {
+  justify-self: end;
+}
+
+@media (max-width: 720px) {
+  .ladder-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding: 10px 12px;
   }
+
+  .ladder-stage {
+    grid-column: 1 / -1;
+  }
+
+  .ladder-main {
+    grid-column: 1 / -1;
+  }
+}
+
+/* The analyst's one paragraph above the findings. */
+.across {
+  margin-bottom: 14px;
+  max-width: 80ch;
+  line-height: 1.5;
+}
+
+.across .label {
+  display: block;
+  margin-bottom: 2px;
 }
 
 /* Attempt drawer */
@@ -1139,4 +1238,70 @@
 
 .drawer-section .transcript {
   margin-top: 12px;
+}
+
+/* The verdict on one run, at the top of the drawer. */
+
+.vblock {
+  padding: 14px 16px 16px;
+  background: var(--plate);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+}
+
+.vblock > * + * {
+  margin-top: 10px;
+}
+
+.vblock-why {
+  line-height: 1.5;
+}
+
+.vblock-evidence {
+  margin: 10px 0 0;
+  padding-left: 12px;
+  border-left: 3px solid var(--line-strong);
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.vblock-flags,
+.vblock-by {
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.vblock-own {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.vblock-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.vblock-buttons .btn.is-current {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  font-weight: 600;
+}
+
+.vblock-error {
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.drawer-tries {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--ink-3);
 }

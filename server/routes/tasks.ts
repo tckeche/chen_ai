@@ -4,7 +4,8 @@ import multer from "multer";
 import type { TaskDetail, TaskSummary } from "../../shared/types.js";
 import { config } from "../config.js";
 import { iso, j, one, q } from "../db.js";
-import { cancelEvaluation, setupProblems, startEvaluation } from "../engine/battery.js";
+import { cancelEvaluation, setRunVerdict, setupProblems, startEvaluation } from "../engine/battery.js";
+import { LINEUP_TEXT } from "../engine/ladder.js";
 import { getSettings } from "../settings.js";
 import { getEvaluation, getTranscript, listEvaluations, runOwner } from "../engine/store.js";
 import { listFiles, readTaskZip, TaskPackageError } from "../task/package.js";
@@ -44,8 +45,7 @@ tasksRouter.get("/status", async (_req, res) => {
   const settings = await getSettings();
   const problems = await setupProblems(settings);
   const attempts = settings.lineup.reduce((sum, slot) => sum + slot.count, 0);
-  const lineup = settings.lineup.filter((slot) => slot.count > 0).map((slot) => `${slot.count} ${slot.label}`).join(", ");
-  res.json({ status: { ready: problems.length === 0, problems, demo: settings.runner === "mock", attempts, lineup } });
+  res.json({ status: { ready: problems.length === 0, problems, demo: settings.runner === "mock", attempts, lineup: LINEUP_TEXT } });
 });
 
 tasksRouter.get("/tasks", async (req, res) => {
@@ -119,4 +119,18 @@ tasksRouter.get("/runs/:id/transcript", async (req, res) => {
   const owner = await runOwner(req.params.id);
   if (!owner || !mayAccess(req, owner)) return void res.status(404).json({ error: "Attempt not found." });
   res.json({ events: await getTranscript(req.params.id, Number(req.query.after) || 0) });
+});
+
+/** The author's own verdict on one run: true_pass, false_pass, true_fail, false_fail or invalid. */
+tasksRouter.put("/runs/:id/verdict", async (req, res) => {
+  const owner = await runOwner(req.params.id);
+  if (!owner || !mayAccess(req, owner)) return void res.status(404).json({ error: "Run not found." });
+  const verdict = String(req.body?.verdict ?? "");
+  if (!["true_pass", "false_pass", "true_fail", "false_fail", "invalid"].includes(verdict)) return void res.status(400).json({ error: "Choose one of the four verdicts." });
+  try {
+    const evaluation = await setRunVerdict(req.params.id, verdict as any, typeof req.body?.note === "string" ? req.body.note : null);
+    res.json({ evaluation: strip(evaluation as any) });
+  } catch (err) {
+    res.status((err as any).status ?? 500).json({ error: (err as Error).message });
+  }
 });

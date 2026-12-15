@@ -9,13 +9,13 @@ interface Props {
   onSelectRun: (runId: string) => void;
 }
 
-/** Tests down the side, attempts across the top. Scrolls sideways inside its own box. */
+/** Tests down the side, runs across the top. Scrolls sideways inside its own box. */
 export function TestMatrix({ rows, runs, onSelectRun }: Props) {
   const groups = groupRuns(runs);
 
   return (
     <div className="matrix-wrap">
-      <div className="matrix-scroll" tabIndex={0} role="group" aria-label="Each test by attempt. Scrolls sideways.">
+      <div className="matrix-scroll" tabIndex={0} role="group" aria-label="Each test by run. Scrolls sideways.">
         <table className="matrix">
           <thead>
             <tr>
@@ -35,7 +35,7 @@ export function TestMatrix({ rows, runs, onSelectRun }: Props) {
               {groups.flatMap((group) =>
                 group.runs.map((run, index) => (
                   <th key={run.id} scope="col" className={`matrix-run${index === 0 ? " is-first" : ""}`}>
-                    <button type="button" className="matrix-run-btn" onClick={() => onSelectRun(run.id)} aria-label={`Open ${run.label} attempt ${run.attempt}`}>
+                    <button type="button" className="matrix-run-btn" onClick={() => onSelectRun(run.id)} aria-label={`Open ${run.label} run ${run.attempt}`}>
                       {run.attempt}
                     </button>
                   </th>
@@ -56,12 +56,12 @@ export function TestMatrix({ rows, runs, onSelectRun }: Props) {
                     return (
                       <td key={run.id} className={`matrix-cell${index === 0 ? " is-first" : ""}`}>
                         {look ? (
-                          <span className={`cell cell-${status} tone-${look.tone}`} title={`${run.label} attempt ${run.attempt}: ${look.label}`}>
+                          <span className={`cell cell-${status} tone-${look.tone}`} title={`${run.label} run ${run.attempt}: ${look.label}`}>
                             <Glyph name={look.glyph} size={13} />
                             <span className="visually-hidden">{look.label}</span>
                           </span>
                         ) : (
-                          <span className="cell cell-none" title={`${run.label} attempt ${run.attempt}: did not run`}>
+                          <span className="cell cell-none" title={`${run.label} run ${run.attempt}: did not run`}>
                             <span className="visually-hidden">Did not run</span>
                           </span>
                         )}
@@ -86,7 +86,7 @@ export function TestMatrix({ rows, runs, onSelectRun }: Props) {
         <span className="tone-go"><Glyph name="check" size={13} /> Passed</span>
         <span className="tone-nogo"><Glyph name="cross" size={13} /> Failed</span>
         <span className="tone-idle"><Glyph name="skip" size={13} /> Skipped</span>
-        <span className="muted">Blank: the test did not run in that attempt. Weakest model on the left.</span>
+        <span className="muted">Blank: the test did not run that time. Weakest model on the left.</span>
       </p>
     </div>
   );

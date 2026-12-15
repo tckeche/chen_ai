@@ -28,7 +28,7 @@ function TitleBlock({ task }: { task: TaskDetail }) {
   return (
     <dl className="titleblock" aria-label="Task settings">
       <div>
-        <dt>Time for each attempt</dt>
+        <dt>Time for each run</dt>
         <dd>{fmtSeconds(meta.agentTimeoutSec)}</dd>
       </div>
       <div>
@@ -89,7 +89,7 @@ function TaskView({ id }: { id: string }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [status] = useSetupStatus();
-  // Set when an upload went through but its battery could not start.
+  // Set when an upload went through but the ladder could not start.
   const location = useLocation();
   const startError = (location.state as { startError?: string } | null)?.startError ?? null;
   const [task, setTask] = useState<TaskDetail | null>(null);
@@ -177,17 +177,22 @@ function TaskView({ id }: { id: string }) {
         <div className="run-box">
           {liveEval ? (
             <Link className="btn btn-primary btn-big" to={`/evaluations/${liveEval.id}`}>
-              Open the running battery
+              Open the live runs
             </Link>
           ) : (
             <button type="button" className="btn btn-primary btn-big" disabled={starting || blocked} onClick={() => void start()}>
-              {starting ? "Starting" : "Run the battery"}
+              {starting ? "Starting" : "Run the ladder"}
             </button>
           )}
         </div>
       </header>
 
       {!liveEval && <SetupNotice status={status} isAdmin={user?.role === "admin"} />}
+      {status?.ready && status.lineup && (
+        <p className="hint">
+          Each task runs Realm's ladder: {status.lineup}. Later stages only run if the one before stays within its limit.
+        </p>
+      )}
       {shownActionError && <ErrorNote message={shownActionError} />}
       {error && <ErrorNote message={`Could not refresh. ${error}`} onRetry={() => setNonce(nonce + 1)} />}
 
@@ -205,11 +210,11 @@ function TaskView({ id }: { id: string }) {
       <section className="block" aria-labelledby="evals-title">
         <div className="section-head">
           <h2 id="evals-title" className="h2">
-            Past batteries
+            Past runs
           </h2>
         </div>
         {task.evaluations.length === 0 ? (
-          <p className="muted">No battery has been run on this task yet.</p>
+          <p className="muted">This task has not been run yet.</p>
         ) : (
           <ul className="task-list">
             {task.evaluations.map((ev) => (
@@ -255,8 +260,8 @@ function TaskView({ id }: { id: string }) {
       </details>
 
       <section className="block danger-zone" aria-label="Delete task">
-        <p className="muted">Deleting removes the task and all its batteries.</p>
-        <ConfirmButton label="Delete task" prompt={`Delete ${task.name} and its batteries?`} confirmLabel="Delete task" onConfirm={remove} />
+        <p className="muted">Deleting removes the task and all its results.</p>
+        <ConfirmButton label="Delete task" prompt={`Delete ${task.name} and its results?`} confirmLabel="Delete task" onConfirm={remove} />
       </section>
     </div>
   );

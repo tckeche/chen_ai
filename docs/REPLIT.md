@@ -35,7 +35,7 @@ These are API keys. They are billed separately from a ChatGPT or Claude subscrip
 
 ## 3. Check the setup
 
-Sign in and look at the first screen. If anything is missing it says so in one sentence. In Settings, press Test next to each key. If Test says a lineup model cannot be seen, open Advanced and correct the model name. The defaults are `claude-haiku-5-5`, `gpt-6-luna`, `gpt-6-sol`, `claude-opus-5-5` and `gpt-6-astra`.
+Sign in and look at the first screen. If anything is missing it says so in one sentence. In Settings, press Test next to each key. If Test says a lineup model cannot be seen, open Advanced and correct the model name. The defaults are `gpt-6-luna`, `claude-haiku-5-5`, `gpt-6-sol` and `claude-opus-5-5`.
 
 ## 4. Add your people
 

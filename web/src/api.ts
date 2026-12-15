@@ -1,5 +1,6 @@
 import type {
   Evaluation,
+  RunVerdict,
   Settings,
   SettingsUpdate,
   SetupStatus,
@@ -134,6 +135,10 @@ export const api = {
     request<{ evaluation: Evaluation }>("GET", `/api/evaluations/${encodeURIComponent(id)}`),
   cancelEvaluation: (id: string) =>
     request<{ ok: true }>("POST", `/api/evaluations/${encodeURIComponent(id)}/cancel`),
+  setRunVerdict: (runId: string, verdict: RunVerdict, note?: string) =>
+    request<{ evaluation: Evaluation }>("PUT", `/api/runs/${encodeURIComponent(runId)}/verdict`, {
+      body: note ? { verdict, note } : { verdict },
+    }),
   getTranscript: (runId: string, after: number) =>
     request<{ events: TranscriptEvent[] }>(
       "GET",

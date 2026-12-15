@@ -1,8 +1,9 @@
 import type { EvalStatus, Run } from "@shared/types";
 import { elapsedMs, fmtDuration } from "../format";
 import { useNow } from "../hooks/useNow";
-import { isLiveRun, runLook } from "../status";
+import { RUN_VERDICT_LOOK, isLiveRun, runLook, wasNotRun } from "../status";
 import { Glyph } from "./Glyph";
+import { StatusTag } from "./StatusTag";
 
 interface Group {
   slot: string;
@@ -10,7 +11,7 @@ interface Group {
   runs: Run[];
 }
 
-/** Group attempts by lineup slot, keeping the order the server sent (weakest model first). */
+/** Group runs by model, keeping the order the server sent (weakest model first). */
 export function groupRuns(runs: Run[]): Group[] {
   const groups: Group[] = [];
   for (const run of runs) {
@@ -48,12 +49,18 @@ function Strip({ run, evalStatus, now, selected, onSelect }: { run: Run; evalSta
     <li className="strip-cell">
       <button type="button" className={`strip tone-${look.tone}${selected ? " is-selected" : ""}`} aria-pressed={selected} onClick={onSelect}>
         <span className="strip-no">
-          {run.label} attempt {run.attempt}
+          {run.label} run {run.attempt}
         </span>
         <span className={`lamp lamp-${run.status}`}>
           <Glyph name={look.glyph} size={26} />
           <span className="lamp-word">{look.label}</span>
         </span>
+        {(run.review || run.tries > 1) && (
+          <span className="strip-verdict">
+            {run.review && <StatusTag look={RUN_VERDICT_LOOK[run.review.verdict]} />}
+            {run.tries > 1 && <span className="strip-tries">second try</span>}
+          </span>
+        )}
         <span className="strip-foot">
           {line && <span className={`strip-line strip-line-${line.kind}`}>{line.text}</span>}
           {elapsed !== null && <span className="strip-time">{fmtDuration(elapsed)}</span>}
@@ -65,34 +72,41 @@ function Strip({ run, evalStatus, now, selected, onSelect }: { run: Run; evalSta
 
 interface Props {
   runs: Run[];
-  /** The battery's status, to tell an attempt someone cancelled from one that was never run. */
+  /** The evaluation's status, to tell a run someone cancelled from one that was never run. */
   evalStatus: EvalStatus;
   selectedId: string | null;
   onSelect: (runId: string) => void;
 }
 
-/**
- * The signature view: every attempt side by side, weakest model on the left,
- * each group of attempts under a bracket carrying the model's name.
- */
+/** Every run, one block per stage, weakest models first. A stage that never ran is one quiet line. */
 export function BatteryRack({ runs, evalStatus, selectedId, onSelect }: Props) {
   const now = useNow(runs.some((run) => isLiveRun(run.status)));
-  const groups = groupRuns(runs);
+  const stages = [...new Set(runs.map((run) => run.stage))].sort((a, b) => a - b);
 
   return (
     <div className="rack">
-      {groups.map((group) => (
-        <section key={group.slot} className="rack-group" style={{ flexGrow: group.runs.length, flexBasis: 0 }} aria-label={group.label}>
-          <div className="dim" aria-hidden="true">
-            <span className="dim-label">{group.label}</span>
-          </div>
-          <ol className="rack-strips" style={{ gridTemplateColumns: `repeat(${group.runs.length}, minmax(0, 1fr))` }}>
-            {group.runs.map((run) => (
-              <Strip key={run.id} run={run} evalStatus={evalStatus} now={now} selected={run.id === selectedId} onSelect={() => onSelect(run.id)} />
-            ))}
-          </ol>
-        </section>
-      ))}
+      {stages.map((stage) => {
+        const groups = groupRuns(runs.filter((run) => run.stage === stage));
+        const mine = groups.flatMap((group) => group.runs);
+        const locked = mine.every((run) => wasNotRun(run, evalStatus));
+        const titleId = `stage-${stage}-title`;
+        return (
+          <section key={stage} className="rack-stage" aria-labelledby={titleId}>
+            <h3 id={titleId} className="rack-title">
+              Stage {stage}: {groups.map((group) => group.label).join(" + ")}
+            </h3>
+            {locked ? (
+              <p className="rack-locked">{mine[0]?.error || "Not run."}</p>
+            ) : (
+              <ol className="rack-strips">
+                {mine.map((run) => (
+                  <Strip key={run.id} run={run} evalStatus={evalStatus} now={now} selected={run.id === selectedId} onSelect={() => onSelect(run.id)} />
+                ))}
+              </ol>
+            )}
+          </section>
+        );
+      })}
     </div>
   );
 }

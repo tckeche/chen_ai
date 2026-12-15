@@ -9,7 +9,7 @@ interface Props {
   linkToSettings?: boolean;
 }
 
-/** Says, before anything is uploaded, whether a battery can run and what is missing. */
+/** Says, before anything is uploaded, whether the ladder can run and what is missing. */
 export function SetupNotice({ status, isAdmin, linkToSettings = true }: Props) {
   if (!status) return null;
   if (!status.ready) {
@@ -17,7 +17,7 @@ export function SetupNotice({ status, isAdmin, linkToSettings = true }: Props) {
       <section className="setup" aria-labelledby="setup-title">
         <h2 id="setup-title" className="setup-title">
           <Glyph name="bang" size={18} />
-          Chen-AI cannot run a battery yet
+          Chen-AI cannot run a task yet
         </h2>
         {status.problems.length > 0 && (
           <ul className="setup-list">
@@ -38,6 +38,6 @@ export function SetupNotice({ status, isAdmin, linkToSettings = true }: Props) {
       </section>
     );
   }
-  if (status.demo) return <p className="quiet-line">Demo mode is on. Attempts are simulated and nothing is really run.</p>;
+  if (status.demo) return <p className="quiet-line">Demo mode is on. Runs are simulated and nothing is really executed.</p>;
   return null;
 }

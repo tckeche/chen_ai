@@ -143,7 +143,7 @@ export function Transcript({ runId, live }: Props) {
       >
         {!loaded && <Loading label="Loading transcript" />}
         {loaded && events.length === 0 && !error && (
-          <p className="tr tr-system">{live ? "Nothing yet. The agent is starting." : "This attempt has no transcript."}</p>
+          <p className="tr tr-system">{live ? "Nothing yet. The agent is starting." : "This run has no transcript."}</p>
         )}
         {events.map((event) => (
           <EventView key={event.seq} event={event} />

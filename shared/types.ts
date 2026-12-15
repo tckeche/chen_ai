@@ -14,14 +14,19 @@ export type Provider = "anthropic" | "openai" | "mock";
 export type RunnerKind = "docker" | "e2b" | "mock";
 export type Effort = "low" | "medium" | "high";
 
-/** One row of the battery: a model and how many independent attempts it gets. */
+/**
+ * One model on the Realm rollout ladder. The ladder itself is fixed by Realm's rules:
+ * stage 1 is 4 Luna + 4 Haiku, stage 2 is 8 Sol, stage 3 is 4 Opus. Only the model id
+ * and effort can be changed in Settings.
+ */
 export interface LineupSlot {
-  slot: string; // stable key, e.g. "haiku"
+  slot: string; // "luna" | "haiku" | "sol" | "opus"
   label: string; // display name, e.g. "Haiku"
   provider: Provider;
   model: string; // provider model id
-  count: number; // attempts, 0 to 5
+  count: number; // attempts, fixed by the ladder
   effort: Effort;
+  stage: number; // 1, 2 or 3
 }
 
 export interface KeyStatus {
@@ -43,7 +48,8 @@ export interface Settings {
 
 export interface SettingsUpdate {
   runner?: RunnerKind;
-  lineup?: LineupSlot[];
+  /** Only slot, model and effort are read. The ladder's shape cannot be changed. */
+  lineup?: Pick<LineupSlot, "slot" | "model" | "effort">[];
   analyst?: Settings["analyst"];
   limits?: Partial<Settings["limits"]>;
 }
@@ -99,12 +105,19 @@ export interface EvaluationSummary {
   finishedAt: string | null;
   passed: number; // attempts with reward 1
   finished: number; // attempts finished
-  total: number; // attempts planned
+  total: number; // attempts that ran or will run (stages that stayed locked are left out)
   verdict: Verdict | null;
+  tier: Tier | null;
 }
 
 export type Verdict = "ready" | "needs_work" | "broken";
 export type Severity = "blocker" | "major" | "minor" | "note";
+
+/**
+ * The Realm tier the runs qualify for. "none" means stage 1 let too many passes through.
+ * "unknown" means the ladder is not settled (still running, or runs gave no score).
+ */
+export type Tier = "hard" | "medium" | "easy" | "none" | "unknown";
 
 export interface Finding {
   severity: Severity;
@@ -112,6 +125,8 @@ export interface Finding {
   detail: string;
   /** What to change in the task package. */
   fix: string | null;
+  /** Set on findings the analyst model wrote. The rest are facts worked out by rules. */
+  from?: "analyst";
 }
 
 export type CheckStatus = "pending" | "running" | "passed" | "failed" | "skipped";
@@ -133,8 +148,9 @@ export type RunStatus =
   | "passed"
   | "failed" // finished, reward below 1
   | "error" // could not finish (API error, sandbox died)
-  | "timeout"
-  | "cancelled";
+  | "timeout" // stopped at the time or turn limit, then scored
+  | "cancelled" // the user stopped the battery
+  | "skipped"; // never started: an earlier check failed or its ladder stage stayed locked
 
 export interface TestResult {
   name: string;
@@ -153,9 +169,29 @@ export interface Debrief {
   confidence: number | null;
 }
 
+/** Realm's four verdicts, plus "invalid" for a run that gave no usable score. */
+export type RunVerdict = "true_pass" | "false_pass" | "true_fail" | "false_fail" | "invalid";
+
+/** The trace review of one run: does the score reflect what the agent actually did? */
+export interface RunReview {
+  verdict: RunVerdict;
+  /** Two or three short sentences. */
+  why: string;
+  /** The action or output that decides it, or null. */
+  evidence: string | null;
+  /** Things worth a look even if the verdict stands, e.g. "Passed with almost no work." */
+  flags: string[];
+  /** "rules" (no model read the trace), a model id, or "you" once the user has set it. */
+  by: string;
+  /** What the app suggested before the user changed it. */
+  suggested: RunVerdict | null;
+}
+
 export interface Run {
   id: string;
   evaluationId: string;
+  /** Ladder stage: 1 (Luna + Haiku), 2 (Sol), 3 (Opus). */
+  stage: number;
   slot: string;
   label: string; // "Haiku"
   attempt: number; // 1-based within the slot
@@ -172,6 +208,9 @@ export interface Run {
   tests: TestResult[];
   debrief: Debrief | null;
   error: string | null;
+  review: RunReview | null;
+  /** How many times this attempt was started. 2 means the first try broke and was replaced. */
+  tries: number;
   /** What the agent is doing right now, for the live view. */
   lastActivity: string | null;
 }
@@ -183,12 +222,41 @@ export interface TestMatrixRow {
   passRate: number;
 }
 
+export interface StageCount {
+  label: string; // "Luna"
+  passed: number;
+  /** Runs that gave a usable score. Only these count. */
+  valid: number;
+  planned: number;
+  limit: number; // most passes allowed
+}
+
+export interface StageResult {
+  stage: number;
+  label: string; // "Luna + Haiku"
+  /** The rule in plain words, e.g. "At most 5 of 8 pass, and at most 3 of 4 for each model". */
+  rule: string;
+  /** met: within the limit. not_met: too many passes. incomplete: runs gave no score. locked: never ran. */
+  state: "met" | "not_met" | "incomplete" | "running" | "locked";
+  passed: number;
+  valid: number;
+  planned: number;
+  counts: StageCount[];
+  /** What this stage unlocks when met: "Easy", "Medium", "Hard". */
+  unlocks: string;
+}
+
 export interface Report {
   verdict: Verdict;
   headline: string;
-  /** Tier the results point to. */
-  difficulty: "trivial" | "easy" | "medium" | "hard" | "unsolved";
+  tier: Tier;
+  ladder: StageResult[];
+  /** Runs judged a True Pass. Realm needs at least one. */
+  genuinePasses: number;
+  /** The counts in one line. */
   summary: string;
+  /** The analyst model's reading of the failure pattern across runs, or null when no model wrote one. */
+  analysis: string | null;
   findings: Finding[];
   easy: string[];
   hard: string[];
@@ -222,8 +290,8 @@ export interface SetupStatus {
   problems: string[];
   /** True when the demo runner is on: attempts are simulated, nothing is really run. */
   demo: boolean;
-  attempts: number;
-  lineup: string; // "2 Haiku, 2 Luna, 2 Sol, 1 Opus, 1 Astra"
+  attempts: number; // the most a full ladder can use
+  lineup: string; // "4 Luna and 4 Haiku, then 8 Sol, then 4 Opus"
 }
 
 export interface ApiError {

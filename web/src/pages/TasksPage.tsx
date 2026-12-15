@@ -7,7 +7,7 @@ import { EvalLine } from "../components/EvalLine";
 import { SetupNotice } from "../components/SetupNotice";
 import { Empty, ErrorNote, Loading } from "../components/States";
 import { UploadZone } from "../components/UploadZone";
-import { fmtDate, plural } from "../format";
+import { fmtDate } from "../format";
 import { usePolling } from "../hooks/usePolling";
 import { useSetupStatus } from "../hooks/useSetupStatus";
 import { isLiveEval } from "../status";
@@ -21,7 +21,7 @@ export function TasksPage() {
   const [error, setError] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
 
-  // Keeps polling only while a battery is live somewhere in the list.
+  // Keeps polling only while something is live somewhere in the list.
   usePolling(
     async (alive) => {
       try {
@@ -44,7 +44,7 @@ export function TasksPage() {
   // Unknown counts as ready: the server refuses with a plain sentence if it is not.
   const canRun = status?.ready ?? true;
 
-  // One step: a good upload starts the battery straight away, when one can run.
+  // One step: a good upload starts the ladder straight away, when it can run.
   const afterUpload = async (task: TaskDetail) => {
     if (!canRun) {
       navigate(`/tasks/${task.id}`);
@@ -67,9 +67,9 @@ export function TasksPage() {
       <SetupNotice status={status} isAdmin={isAdmin} />
 
       <UploadZone onUploaded={afterUpload} startsBattery={canRun} />
-      {status && status.attempts > 0 && status.lineup && (
+      {status && status.lineup && (
         <p className="hint upload-lineup">
-          Each task gets {plural(status.attempts, "attempt")}: {status.lineup}.
+          Each task runs Realm's ladder: {status.lineup}. Later stages only run if the one before stays within its limit.
         </p>
       )}
 

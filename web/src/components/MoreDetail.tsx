@@ -26,13 +26,15 @@ interface Props {
 
 /** The rest of the report, closed until someone wants it. */
 export function MoreDetail({ report, runs, onSelectRun }: Props) {
+  // A stage that stayed locked has no test results, so its columns would be empty.
+  const ran = runs.filter((run) => run.status !== "skipped");
   return (
     <details className="disclosure">
       <summary>More detail</summary>
       <div className="disclosure-body">
         {report.summary && report.summary !== report.headline && (
           <div className="panel">
-            <h3 className="panel-title">Summary</h3>
+            <h3 className="panel-title">The counts</h3>
             <p className="report-summary">{report.summary}</p>
           </div>
         )}
@@ -44,8 +46,8 @@ export function MoreDetail({ report, runs, onSelectRun }: Props) {
 
         {report.testMatrix?.length > 0 && (
           <div className="panel">
-            <h3 className="panel-title">Each test, by attempt</h3>
-            <TestMatrix rows={report.testMatrix} runs={runs} onSelectRun={onSelectRun} />
+            <h3 className="panel-title">Each test, by run</h3>
+            <TestMatrix rows={report.testMatrix} runs={ran} onSelectRun={onSelectRun} />
           </div>
         )}
 

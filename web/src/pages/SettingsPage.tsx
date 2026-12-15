@@ -5,7 +5,6 @@ import type { TestResult, TestTarget } from "../api";
 import { Glyph } from "../components/Glyph";
 import { SetupNotice } from "../components/SetupNotice";
 import { ErrorNote, Loading } from "../components/States";
-import { plural } from "../format";
 import { useSetupStatus } from "../hooks/useSetupStatus";
 
 type KeyName = "anthropic" | "openai" | "e2b";
@@ -19,7 +18,7 @@ const KEY_ROWS: { name: KeyName; label: string; envName: string }[] = [
 const RUNNERS: { kind: RunnerKind; label: string; note: string }[] = [
   { kind: "docker", label: "Docker", note: "On the machine this app runs on." },
   { kind: "e2b", label: "E2B", note: "In the cloud. Use this on Replit." },
-  { kind: "mock", label: "Demo", note: "Simulated attempts. Nothing is really run." },
+  { kind: "mock", label: "Demo", note: "Simulated runs. Nothing is really executed." },
 ];
 
 const PROVIDERS: { value: Provider; label: string }[] = [
@@ -47,14 +46,6 @@ function draftOf(settings: Settings): Draft {
     analyst: { ...settings.analyst },
     limits: { ...settings.limits },
   };
-}
-
-function slugFor(label: string, taken: string[]): string {
-  const base = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "slot";
-  let slug = base;
-  let n = 2;
-  while (taken.includes(slug)) slug = `${base}-${n++}`;
-  return slug;
 }
 
 function clampInt(raw: string, min: number, max: number): number {
@@ -117,9 +108,8 @@ export function SettingsPage() {
   }
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(settings));
-  const totalAttempts = draft.lineup.reduce((sum, slot) => sum + slot.count, 0);
-  const lineupProblem = draft.lineup.some((slot) => !slot.label.trim() || !slot.model.trim())
-    ? "Every lineup row needs a name and a model name."
+  const lineupProblem = draft.lineup.some((slot) => !slot.model.trim())
+    ? "Every model on the ladder needs a model name."
     : !draft.analyst.model.trim()
       ? "The report writer needs a model name."
       : null;
@@ -147,15 +137,8 @@ export function SettingsPage() {
     if (saving || lineupProblem) return;
     setSaving(true);
     setSaveError(null);
-    // Rows added here get their stable key from the label. Existing rows keep theirs.
-    const known = settings.lineup.map((slot) => slot.slot);
-    const taken = [...known];
-    const lineup = draft.lineup.map((slot) => {
-      const label = slot.label.trim();
-      const key = known.includes(slot.slot) ? slot.slot : slugFor(label, taken);
-      if (!taken.includes(key)) taken.push(key);
-      return { ...slot, slot: key, label, model: slot.model.trim() };
-    });
+    // The ladder's shape is fixed. Only the model name and effort are sent.
+    const lineup = draft.lineup.map((slot) => ({ slot: slot.slot, model: slot.model.trim(), effort: slot.effort }));
     try {
       const { settings: updated } = await api.updateSettings({
         runner: draft.runner,
@@ -173,14 +156,6 @@ export function SettingsPage() {
       setSaving(false);
     }
   };
-
-  const addSlot = () =>
-    edit({
-      lineup: [
-        ...draft.lineup,
-        { slot: slugFor("new", draft.lineup.map((s) => s.slot)), label: "", provider: "anthropic", model: "", count: 1, effort: "medium" },
-      ],
-    });
 
   const modelListId = (provider: Provider) => `models-${provider}`;
 
@@ -213,7 +188,7 @@ export function SettingsPage() {
           {KEY_ROWS.map((row) => {
             const isSet = settings.keys[row.name].set;
             const result = tests[row.name];
-            // The E2B key only matters when attempts run on E2B.
+            // The E2B key only matters when runs happen on E2B.
             const optional = row.name === "e2b" && settings.runner !== "e2b";
             return (
               <li key={row.name} className="key-row">
@@ -227,7 +202,7 @@ export function SettingsPage() {
                   <p className={`key-state ${optional ? "tone-idle" : "tone-warn"}`}>
                     <Glyph name={optional ? "dash" : "bang"} size={13} />
                     <span>
-                      {optional ? "Not set. Only needed when attempts run on E2B. To add it, put " : "Missing. Add "}
+                      {optional ? "Not set. Only needed when runs happen on E2B. To add it, put " : "Missing. Add "}
                       <code>{row.envName}</code> in Replit Secrets, then restart the app.
                     </span>
                   </p>
@@ -252,7 +227,7 @@ export function SettingsPage() {
           <h2 id="runner-title" className="h2">
             Runner
           </h2>
-          <p className="muted small">Where each attempt runs.</p>
+          <p className="muted small">Where each run happens.</p>
         </div>
         <fieldset className="runners">
           <legend className="visually-hidden">Runner</legend>
@@ -277,80 +252,43 @@ export function SettingsPage() {
       <section className="block" aria-labelledby="lineup-title">
         <div className="section-head">
           <h2 id="lineup-title" className="h2">
-            Lineup
+            Ladder
           </h2>
-          <p className="muted small">
-            <strong className="total">{plural(totalAttempts, "attempt")}</strong> in each battery. List the weakest model first.
-          </p>
         </div>
-        {draft.lineup.length === 0 ? (
-          <p className="muted">The lineup is empty, so no battery can run. Add a model.</p>
-        ) : (
-          <ul className="lineup">
-            {draft.lineup.map((slot, index) => (
-              <li key={slot.slot} className="lineup-row">
-                <div className="field lineup-label">
-                  <label htmlFor={`slot-label-${index}`}>Name</label>
-                  <input id={`slot-label-${index}`} value={slot.label} placeholder="Haiku" onChange={(event) => editSlot(index, { label: event.target.value })} />
-                </div>
-                <div className="field lineup-provider">
-                  <label htmlFor={`slot-provider-${index}`}>Provider</label>
-                  <select id={`slot-provider-${index}`} value={slot.provider} onChange={(event) => editSlot(index, { provider: event.target.value as Provider })}>
-                    {PROVIDERS.map((p) => (
-                      <option key={p.value} value={p.value}>
-                        {p.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="field lineup-model">
-                  <label htmlFor={`slot-model-${index}`}>Model name</label>
-                  <input
-                    id={`slot-model-${index}`}
-                    className="input-mono"
-                    spellCheck={false}
-                    list={slot.provider === "mock" ? undefined : modelListId(slot.provider)}
-                    value={slot.model}
-                    onChange={(event) => editSlot(index, { model: event.target.value })}
-                  />
-                </div>
-                <div className="field lineup-count">
-                  <label htmlFor={`slot-count-${index}`}>Attempts</label>
-                  <input
-                    id={`slot-count-${index}`}
-                    type="number"
-                    inputMode="numeric"
-                    min={0}
-                    max={5}
-                    value={slot.count}
-                    onChange={(event) => editSlot(index, { count: clampInt(event.target.value, 0, 5) })}
-                  />
-                </div>
-                <div className="field lineup-effort">
-                  <label htmlFor={`slot-effort-${index}`}>Effort</label>
-                  <select id={`slot-effort-${index}`} value={slot.effort} onChange={(event) => editSlot(index, { effort: event.target.value as Effort })}>
-                    {EFFORTS.map((effort) => (
-                      <option key={effort.value} value={effort.value}>
-                        {effort.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-small btn-danger-quiet lineup-remove"
-                  onClick={() => edit({ lineup: draft.lineup.filter((_, i) => i !== index) })}
-                  aria-label={`Remove ${slot.label || "this row"} from the lineup`}
-                >
-                  Remove
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <button type="button" className="btn btn-small" onClick={addSlot}>
-          Add a model
-        </button>
+        <p className="hint lineup-help">Realm fixes which models run and how many times. Change a model name only if Test says the key cannot see it.</p>
+        <ul className="lineup">
+          {draft.lineup.map((slot, index) => (
+            <li key={slot.slot} className="lineup-row">
+              <div className="lineup-who">
+                <span className="lineup-name">{slot.label}</span>
+                <span className="lineup-fixed">
+                  Stage {slot.stage}, {slot.count} runs
+                </span>
+              </div>
+              <div className="field lineup-model">
+                <label htmlFor={`slot-model-${index}`}>Model name</label>
+                <input
+                  id={`slot-model-${index}`}
+                  className="input-mono"
+                  spellCheck={false}
+                  list={slot.provider === "mock" ? undefined : modelListId(slot.provider)}
+                  value={slot.model}
+                  onChange={(event) => editSlot(index, { model: event.target.value })}
+                />
+              </div>
+              <div className="field lineup-effort">
+                <label htmlFor={`slot-effort-${index}`}>Effort</label>
+                <select id={`slot-effort-${index}`} value={slot.effort} onChange={(event) => editSlot(index, { effort: event.target.value as Effort })}>
+                  {EFFORTS.map((effort) => (
+                    <option key={effort.value} value={effort.value}>
+                      {effort.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </li>
+          ))}
+        </ul>
       </section>
 
       <section className="block" aria-labelledby="analyst-title">
@@ -397,7 +335,7 @@ export function SettingsPage() {
         </div>
         <div className="form-row form-row-3">
           <div className="field">
-            <label htmlFor="limit-turns">Turns per attempt, at most</label>
+            <label htmlFor="limit-turns">Turns per run, at most</label>
             <input
               id="limit-turns"
               type="number"
@@ -409,7 +347,7 @@ export function SettingsPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="limit-concurrency">Attempts running at once</label>
+            <label htmlFor="limit-concurrency">Runs going at once</label>
             <input
               id="limit-concurrency"
               type="number"
@@ -421,7 +359,7 @@ export function SettingsPage() {
             />
           </div>
           <div className="field">
-            <label htmlFor="limit-minutes">Minutes per attempt, at most</label>
+            <label htmlFor="limit-minutes">Minutes per run, at most</label>
             <input
               id="limit-minutes"
               type="number"
@@ -431,7 +369,7 @@ export function SettingsPage() {
               value={draft.limits.maxAgentMinutes}
               onChange={(event) => edit({ limits: { ...draft.limits, maxAgentMinutes: clampInt(event.target.value, 1, 720) } })}
             />
-            <p className="hint">Attempts stop here even if the task allows longer.</p>
+            <p className="hint">Runs stop here even if the task allows longer.</p>
           </div>
         </div>
       </section>

@@ -6,6 +6,7 @@ import { BatteryRack } from "../components/BatteryRack";
 import { ChecksPanel } from "../components/ChecksPanel";
 import { FindingList } from "../components/FindingList";
 import { Glyph } from "../components/Glyph";
+import { LadderStrip } from "../components/LadderStrip";
 import { MoreDetail } from "../components/MoreDetail";
 import { RunDrawer } from "../components/RunDrawer";
 import { ErrorNote, Loading } from "../components/States";
@@ -13,9 +14,9 @@ import { ProgressBanner, VerdictBanner } from "../components/VerdictBanner";
 import { fmtDate, fmtDuration, elapsedMs } from "../format";
 import { useNow } from "../hooks/useNow";
 import { usePolling } from "../hooks/usePolling";
-import { isLiveEval, wasNotRun } from "../status";
+import { isLiveEval, ladderFromRuns, wasNotRun } from "../status";
 
-/** A fresh view for each battery, so nothing from the last one can show under a new address. */
+/** A fresh view for each evaluation, so nothing from the last one can show under a new address. */
 export function EvaluationPage() {
   const { id = "" } = useParams();
   return <EvaluationView key={id} id={id} />;
@@ -41,7 +42,7 @@ function EvaluationView({ id }: { id: string }) {
       } catch (failure) {
         if (!alive()) return true;
         setError(errorMessage(failure));
-        // Keep trying through a blip, give up on a missing or forbidden battery.
+        // Keep trying through a blip, give up on a missing or forbidden one.
         return failure instanceof ApiFailure && failure.status >= 400 && failure.status < 500;
       }
     },
@@ -65,7 +66,7 @@ function EvaluationView({ id }: { id: string }) {
   if (!evaluation) {
     return (
       <div className="page">
-        <Loading label="Loading the battery" />
+        <Loading label="Loading the runs" />
       </div>
     );
   }
@@ -94,8 +95,11 @@ function EvaluationView({ id }: { id: string }) {
   const report = evaluation.report;
   const checkFailed = evaluation.checks.some((check) => check.status === "failed");
   const noneRan = evaluation.runs.length > 0 && evaluation.runs.every((run) => wasNotRun(run, evaluation.status));
-  // A cancelled battery only has things to fix if it got far enough to find some.
+  // A cancelled evaluation only has things to fix if it got far enough to find some.
   const showFindings = !live && report && (evaluation.status !== "cancelled" || report.findings.length > 0);
+
+  // The server's ladder once the report is written. Before that, a count worked out from the runs.
+  const ladder = noneRan || evaluation.runs.length === 0 ? [] : (report?.ladder ?? ladderFromRuns(evaluation.runs));
 
   const checks = <ChecksPanel checks={evaluation.checks} live={live} />;
 
@@ -121,6 +125,8 @@ function EvaluationView({ id }: { id: string }) {
 
       {live ? <ProgressBanner evaluation={evaluation} stopping={stopping} onCancel={cancel} /> : <VerdictBanner evaluation={evaluation} />}
 
+      {ladder.length > 0 && <LadderStrip ladder={ladder} />}
+
       {showFindings && (
         <section className="block" aria-labelledby="fix-title">
           <div className="section-head">
@@ -128,24 +134,30 @@ function EvaluationView({ id }: { id: string }) {
               What to fix
             </h2>
           </div>
+          {report.analysis && (
+            <p className="across">
+              <span className="label">Across the runs</span>
+              {report.analysis}
+            </p>
+          )}
           {report.findings.length === 0 ? <p className="muted">Nothing to fix was found.</p> : <FindingList findings={report.findings} />}
         </section>
       )}
 
-      {/* A failed sanity check is the whole story, so it comes before the attempts it prevented. */}
+      {/* A failed sanity check is the whole story, so it comes before the runs it prevented. */}
       {checkFailed && checks}
 
-      <section className="block" aria-labelledby="attempts-title">
+      <section className="block" aria-labelledby="runs-title">
         <div className="section-head">
-          <h2 id="attempts-title" className="h2">
-            The attempts
+          <h2 id="runs-title" className="h2">
+            The runs
           </h2>
-          {evaluation.runs.length > 0 && (
-            <p className="muted small">{noneRan ? "None were run." : "Select one to see what happened."}</p>
-          )}
+          {evaluation.runs.length > 0 && !noneRan && <p className="muted small">Select one to see what happened.</p>}
         </div>
         {evaluation.runs.length === 0 ? (
-          <p className="muted">This battery has no attempts.</p>
+          <p className="muted">There are no runs here.</p>
+        ) : noneRan ? (
+          <p className="muted">None were run. {checkFailed ? "A sanity check failed first." : ""}</p>
         ) : (
           <BatteryRack runs={evaluation.runs} evalStatus={evaluation.status} selectedId={selected?.id ?? null} onSelect={selectRun} />
         )}
@@ -155,7 +167,7 @@ function EvaluationView({ id }: { id: string }) {
 
       {!live && report && !noneRan && <MoreDetail report={report} runs={evaluation.runs} onSelectRun={selectRun} />}
 
-      {selected && <RunDrawer run={selected} evalStatus={evaluation.status} onClose={() => selectRun(null)} />}
+      {selected && <RunDrawer run={selected} evalStatus={evaluation.status} onClose={() => selectRun(null)} onEvaluation={setEvaluation} />}
     </div>
   );
 }

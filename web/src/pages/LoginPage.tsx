@@ -61,7 +61,7 @@ export function LoginPage() {
           <p className="login-thesis">Find the faults before the reviewer does.</p>
           <div className="login-rig">
             <div className="dim dim-on-dark">
-              <span className="dim-label">8 attempts, weakest model to strongest</span>
+              <span className="dim-label">Realm's ladder, weakest model to strongest</span>
             </div>
             <div className="login-slots">
               {Array.from({ length: 8 }, (_, index) => (

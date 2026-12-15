@@ -125,7 +125,7 @@ export function UploadZone({ onUploaded, startsBattery }: Props) {
               <span>
                 {phase.kind === "starting"
                   ? startsBattery
-                    ? "Starting the battery"
+                    ? "Starting the ladder"
                     : "Saved. Opening the task"
                   : phase.kind === "checking"
                     ? "Uploaded. Checking the task"
@@ -147,7 +147,7 @@ export function UploadZone({ onUploaded, startsBattery }: Props) {
               <strong>Drop a task .zip here</strong>, or <span className="linkish">choose a file</span>
             </span>
             <span className="dropzone-hint">
-              {startsBattery ? "The battery starts as soon as the upload finishes." : "The task is saved. You can run its battery once the setup is finished."}
+              {startsBattery ? "The ladder starts as soon as the upload finishes." : "The task is saved. You can run it once the setup is finished."}
             </span>
           </label>
         )}

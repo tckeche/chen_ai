@@ -1,4 +1,7 @@
 import type { LineupSlot, Settings, SettingsUpdate } from "../shared/types.js";
+import { DEFAULT_LINEUP } from "./engine/ladder.js";
+
+export { DEFAULT_LINEUP };
 import { j, one, q } from "./db.js";
 
 export type KeyName = "anthropic" | "openai" | "e2b";
@@ -9,18 +12,13 @@ const ENV_KEYS: Record<KeyName, string> = {
   e2b: "E2B_API_KEY",
 };
 
-/** Weakest first, the order Tamuka named: 2 Haiku, 2 Luna, 2 Sol, 1 Opus, 1 Astra. */
-export const DEFAULT_LINEUP: LineupSlot[] = [
-  { slot: "haiku", label: "Haiku", provider: "anthropic", model: "claude-haiku-5-5", count: 2, effort: "medium" },
-  { slot: "luna", label: "Luna", provider: "openai", model: "gpt-6-luna", count: 2, effort: "medium" },
-  { slot: "sol", label: "Sol", provider: "openai", model: "gpt-6-sol", count: 2, effort: "medium" },
-  { slot: "opus", label: "Opus", provider: "anthropic", model: "claude-opus-5-5", count: 1, effort: "medium" },
-  { slot: "astra", label: "Astra", provider: "openai", model: "gpt-6-astra", count: 1, effort: "medium" },
-];
-
+/**
+ * The ladder is stored under its own key. An older "lineup" row (2 Haiku, 2 Luna, 2 Sol, 1 Opus,
+ * 1 Astra) may still sit in the database from before Realm's ladder was built in; it is ignored.
+ */
 const DEFAULTS = {
   runner: "e2b" as Settings["runner"],
-  lineup: DEFAULT_LINEUP,
+  ladder: DEFAULT_LINEUP,
   analyst: { provider: "openai", model: "gpt-6-sol" } as Settings["analyst"],
   limits: { maxTurns: 150, concurrency: 4, maxAgentMinutes: 60 },
 };
@@ -51,6 +49,15 @@ export async function getKey(name: KeyName): Promise<string | null> {
   return process.env[ENV_KEYS[name]]?.trim() || null;
 }
 
+/** The stored model ids and efforts, laid over the fixed ladder so its shape can never drift. */
+async function readLineup(): Promise<LineupSlot[]> {
+  const stored = await read<Partial<LineupSlot>[]>("ladder", []);
+  return DEFAULT_LINEUP.map((slot) => {
+    const saved = Array.isArray(stored) ? stored.find((s) => s?.slot === slot.slot) : undefined;
+    return { ...slot, provider: saved?.provider ?? slot.provider, model: saved?.model || slot.model, effort: saved?.effort ?? slot.effort };
+  });
+}
+
 export async function getSettings(): Promise<Settings> {
   const keys = {} as Settings["keys"];
   for (const name of KEY_NAMES) {
@@ -60,7 +67,7 @@ export async function getSettings(): Promise<Settings> {
   return {
     keys,
     runner: await read("runner", DEFAULTS.runner),
-    lineup: await read("lineup", DEFAULTS.lineup),
+    lineup: await readLineup(),
     analyst: await read("analyst", DEFAULTS.analyst),
     limits: { ...DEFAULTS.limits, ...(await read("limits", {})) },
   };
@@ -71,22 +78,22 @@ const clamp = (n: unknown, lo: number, hi: number, fallback: number) =>
 
 export async function updateSettings(update: SettingsUpdate): Promise<Settings> {
   if (update.runner && ["docker", "e2b", "mock"].includes(update.runner)) await write("runner", update.runner);
-  if (update.lineup) {
-    const seen = new Set<string>();
-    const lineup = update.lineup.slice(0, 12).map((s, i) => {
-      let slot = String(s.slot || s.label || `slot-${i + 1}`).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 32) || `slot-${i + 1}`;
-      while (seen.has(slot)) slot += "-x";
-      seen.add(slot);
+  if (Array.isArray(update.lineup)) {
+    // Realm fixes which models run and how many times. Only the model id and effort can change.
+    const current = await readLineup();
+    const lineup = current.map((slot) => {
+      const wanted = update.lineup!.find((u) => u?.slot === slot.slot);
+      if (!wanted) return slot;
+      const model = String(wanted.model ?? "").trim().slice(0, 100);
+      const provider = model.startsWith("mock-") ? "mock" : DEFAULT_LINEUP.find((d) => d.slot === slot.slot)!.provider;
       return {
-        slot,
-        label: String(s.label || slot).slice(0, 40),
-        provider: (["anthropic", "openai", "mock"].includes(s.provider) ? s.provider : "mock") as LineupSlot["provider"],
-        model: String(s.model ?? "").trim().slice(0, 100),
-        count: clamp(s.count, 0, 5, 1),
-        effort: (["low", "medium", "high"].includes(s.effort) ? s.effort : "medium") as LineupSlot["effort"],
+        ...slot,
+        provider: provider as LineupSlot["provider"],
+        model: model || slot.model,
+        effort: (["low", "medium", "high"].includes(wanted.effort) ? wanted.effort : slot.effort) as LineupSlot["effort"],
       };
     });
-    await write("lineup", lineup);
+    await write("ladder", lineup);
   }
   if (update.analyst && (update.analyst.model?.trim() || update.analyst.provider === "mock")) await write("analyst", { provider: update.analyst.provider, model: (update.analyst.model ?? "").trim() });
   if (update.limits) {
