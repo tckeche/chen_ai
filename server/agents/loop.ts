@@ -65,7 +65,17 @@ export async function sendWithRetry(ctx: Pick<LoopContext, "session" | "signal" 
     } catch (err) {
       if (!isTransient(err) || attempt >= waits.length || ctx.signal.aborted) throw err;
       await ctx.emit("system", `The model's API was busy. Waiting ${waits[attempt]} seconds, then trying again.`);
-      await new Promise((r) => setTimeout(r, waits[attempt] * 1000));
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          ctx.signal.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, waits[attempt] * 1000);
+        ctx.signal.addEventListener("abort", done, { once: true });
+      });
+      // Cancelled while waiting: do not start another paid request.
+      if (ctx.signal.aborted) throw err;
     }
   }
 }

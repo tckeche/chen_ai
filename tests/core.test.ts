@@ -141,3 +141,22 @@ describe("rules report", () => {
     expect(easy.findings[0].title).toMatch(/Every attempt passed/);
   });
 });
+
+describe("model retry", () => {
+  it("stops waiting and sends nothing more when cancelled during a retry wait", async () => {
+    const { sendWithRetry } = await import("../server/agents/loop.js");
+    const abort = new AbortController();
+    let sends = 0;
+    const session = {
+      send: async () => {
+        sends++;
+        setTimeout(() => abort.abort(), 20);
+        throw Object.assign(new Error("rate limited"), { status: 429 });
+      },
+    };
+    const started = Date.now();
+    await expect(sendWithRetry({ session, signal: abort.signal, emit: async () => undefined } as any, { text: "hi" }, [30])).rejects.toThrow("rate limited");
+    expect(sends).toBe(1);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+});

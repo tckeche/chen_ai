@@ -192,6 +192,12 @@ async function execute(id: string, taskId: string, settings: Settings, lineup: L
         c.status = "failed";
         c.detail = await clean(err);
       } finally {
+        // A cancel tears the container down mid-check; that says nothing about the task.
+        if (signal.aborted) {
+          c.status = "skipped";
+          c.detail = "Cancelled before this check finished.";
+          c.reward = null;
+        }
         c.durationMs = Date.now() - t0;
         await sandbox.destroy().catch(() => undefined);
         await saveChecks();
