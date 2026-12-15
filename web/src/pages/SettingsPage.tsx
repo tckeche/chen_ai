@@ -3,8 +3,10 @@ import type { Effort, LineupSlot, Provider, RunnerKind, Settings } from "@shared
 import { api, errorMessage } from "../api";
 import type { TestResult, TestTarget } from "../api";
 import { Glyph } from "../components/Glyph";
+import { SetupNotice } from "../components/SetupNotice";
 import { ErrorNote, Loading } from "../components/States";
 import { plural } from "../format";
+import { useSetupStatus } from "../hooks/useSetupStatus";
 
 type KeyName = "anthropic" | "openai" | "e2b";
 
@@ -12,20 +14,24 @@ const KEY_ROWS: { name: KeyName; label: string; envName: string }[] = [
   { name: "anthropic", label: "Anthropic", envName: "ANTHROPIC_API_KEY" },
   { name: "openai", label: "OpenAI", envName: "OPENAI_API_KEY" },
   { name: "e2b", label: "E2B", envName: "E2B_API_KEY" },
-] as const;
+];
 
 const RUNNERS: { kind: RunnerKind; label: string; note: string }[] = [
-  { kind: "docker", label: "Docker", note: "On this machine." },
+  { kind: "docker", label: "Docker", note: "On the machine this app runs on." },
   { kind: "e2b", label: "E2B", note: "In the cloud. Use this on Replit." },
-  { kind: "mock", label: "Mock", note: "A demo with fake agents. Nothing really runs." },
+  { kind: "mock", label: "Demo", note: "Simulated attempts. Nothing is really run." },
 ];
 
 const PROVIDERS: { value: Provider; label: string }[] = [
   { value: "anthropic", label: "Anthropic" },
   { value: "openai", label: "OpenAI" },
-  { value: "mock", label: "Mock" },
+  { value: "mock", label: "Demo" },
 ];
-const EFFORTS: Effort[] = ["low", "medium", "high"];
+const EFFORTS: { value: Effort; label: string }[] = [
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+];
 
 interface Draft {
   runner: RunnerKind;
@@ -77,6 +83,7 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [savedAt, setSavedAt] = useState<number | null>(null);
+  const [status, reloadStatus] = useSetupStatus();
 
   const load = useCallback(async () => {
     try {
@@ -112,9 +119,9 @@ export function SettingsPage() {
   const dirty = JSON.stringify(draft) !== JSON.stringify(draftOf(settings));
   const totalAttempts = draft.lineup.reduce((sum, slot) => sum + slot.count, 0);
   const lineupProblem = draft.lineup.some((slot) => !slot.label.trim() || !slot.model.trim())
-    ? "Every lineup row needs a name and a model id."
+    ? "Every lineup row needs a name and a model name."
     : !draft.analyst.model.trim()
-      ? "The report writer needs a model id."
+      ? "The report writer needs a model name."
       : null;
 
   const edit = (change: Partial<Draft>) => {
@@ -159,6 +166,7 @@ export function SettingsPage() {
       setSettings(updated);
       setDraft(draftOf(updated));
       setSavedAt(Date.now());
+      reloadStatus();
     } catch (failure) {
       setSaveError(errorMessage(failure));
     } finally {
@@ -181,7 +189,7 @@ export function SettingsPage() {
       <header className="page-head">
         <div>
           <h1 className="h1">Settings</h1>
-          <p className="lede">All API keys come from Replit Secrets and are not saved in app settings.</p>
+          <p className="lede">API keys are read from Replit Secrets. They are never saved in the app.</p>
         </div>
       </header>
 
@@ -193,29 +201,39 @@ export function SettingsPage() {
         </datalist>
       ))}
 
-      <section className="block" aria-label="API keys">
+      <SetupNotice status={status} isAdmin linkToSettings={false} />
+
+      <section className="block" aria-labelledby="keys-title">
         <div className="section-head">
-          <h2 className="h2">API keys</h2>
-          <p className="hint">Add these names in Replit Secrets. The app does not save API keys in its database.</p>
+          <h2 id="keys-title" className="h2">
+            API keys
+          </h2>
         </div>
         <ul className="keys">
           {KEY_ROWS.map((row) => {
-            const status = settings.keys[row.name];
+            const isSet = settings.keys[row.name].set;
             const result = tests[row.name];
+            // The E2B key only matters when attempts run on E2B.
+            const optional = row.name === "e2b" && settings.runner !== "e2b";
             return (
               <li key={row.name} className="key-row">
-                <div className="key-head">
-                  <h3 className="key-name">{row.label}</h3>
-                  <span className={`yesno ${status.set ? "is-yes" : "is-no"}`}>
-                    <Glyph name={status.set ? "check" : "dash"} size={13} />
-                    {status.set ? "Set in Replit Secrets" : "Not set in Replit Secrets"}
-                  </span>
-                </div>
-                <p className="hint">
-                  <code>{row.envName}</code>
-                </p>
+                <h3 className="key-name">{row.label}</h3>
+                {isSet ? (
+                  <p className="key-state tone-go">
+                    <Glyph name="check" size={13} />
+                    <span>Set</span>
+                  </p>
+                ) : (
+                  <p className={`key-state ${optional ? "tone-idle" : "tone-warn"}`}>
+                    <Glyph name={optional ? "dash" : "bang"} size={13} />
+                    <span>
+                      {optional ? "Not set. Only needed when attempts run on E2B. To add it, put " : "Missing. Add "}
+                      <code>{row.envName}</code> in Replit Secrets, then restart the app.
+                    </span>
+                  </p>
+                )}
                 <div className="key-controls">
-                  <button type="button" className="btn" disabled={!status.set || testing === row.name} onClick={() => void runTest(row.name)}>
+                  <button type="button" className="btn" disabled={!isSet || testing !== null} onClick={() => void runTest(row.name)}>
                     {testing === row.name ? "Testing" : "Test"}
                   </button>
                 </div>
@@ -249,8 +267,8 @@ export function SettingsPage() {
           ))}
         </fieldset>
         <div className="runner-test">
-          <button type="button" className="btn btn-small" disabled={testing === "docker"} onClick={() => void runTest("docker")}>
-            {testing === "docker" ? "Testing" : "Test Docker on this machine"}
+          <button type="button" className="btn btn-small" disabled={testing !== null} onClick={() => void runTest("docker")}>
+            {testing === "docker" ? "Testing" : "Test Docker"}
           </button>
           {tests.docker && <TestLine result={tests.docker} />}
         </div>
@@ -266,7 +284,7 @@ export function SettingsPage() {
           </p>
         </div>
         {draft.lineup.length === 0 ? (
-          <p className="muted">The lineup is empty, so a battery would only run the sanity checks.</p>
+          <p className="muted">The lineup is empty, so no battery can run. Add a model.</p>
         ) : (
           <ul className="lineup">
             {draft.lineup.map((slot, index) => (
@@ -286,7 +304,7 @@ export function SettingsPage() {
                   </select>
                 </div>
                 <div className="field lineup-model">
-                  <label htmlFor={`slot-model-${index}`}>Model id</label>
+                  <label htmlFor={`slot-model-${index}`}>Model name</label>
                   <input
                     id={`slot-model-${index}`}
                     className="input-mono"
@@ -312,8 +330,8 @@ export function SettingsPage() {
                   <label htmlFor={`slot-effort-${index}`}>Effort</label>
                   <select id={`slot-effort-${index}`} value={slot.effort} onChange={(event) => editSlot(index, { effort: event.target.value as Effort })}>
                     {EFFORTS.map((effort) => (
-                      <option key={effort} value={effort}>
-                        {effort}
+                      <option key={effort.value} value={effort.value}>
+                        {effort.label}
                       </option>
                     ))}
                   </select>
@@ -358,7 +376,7 @@ export function SettingsPage() {
             </select>
           </div>
           <div className="field field-grow">
-            <label htmlFor="analyst-model">Model id</label>
+            <label htmlFor="analyst-model">Model name</label>
             <input
               id="analyst-model"
               className="input-mono"

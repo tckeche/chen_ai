@@ -4,7 +4,8 @@ import multer from "multer";
 import type { TaskDetail, TaskSummary } from "../../shared/types.js";
 import { config } from "../config.js";
 import { iso, j, one, q } from "../db.js";
-import { cancelEvaluation, startEvaluation } from "../engine/battery.js";
+import { cancelEvaluation, setupProblems, startEvaluation } from "../engine/battery.js";
+import { getSettings } from "../settings.js";
 import { getEvaluation, getTranscript, listEvaluations, runOwner } from "../engine/store.js";
 import { listFiles, readTaskZip, TaskPackageError } from "../task/package.js";
 
@@ -37,6 +38,15 @@ async function detail(id: string): Promise<(TaskDetail & { ownerId: string }) | 
   };
 }
 const strip = <T extends { ownerId: string }>({ ownerId: _ownerId, ...rest }: T) => rest;
+
+/** What the first screen needs to know before anyone uploads: can a battery actually run? */
+tasksRouter.get("/status", async (_req, res) => {
+  const settings = await getSettings();
+  const problems = await setupProblems(settings);
+  const attempts = settings.lineup.reduce((sum, slot) => sum + slot.count, 0);
+  const lineup = settings.lineup.filter((slot) => slot.count > 0).map((slot) => `${slot.count} ${slot.label}`).join(", ");
+  res.json({ status: { ready: problems.length === 0, problems, demo: settings.runner === "mock", attempts, lineup } });
+});
 
 tasksRouter.get("/tasks", async (req, res) => {
   const admin = req.user!.role === "admin";

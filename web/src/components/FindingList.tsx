@@ -2,7 +2,7 @@ import type { Finding } from "@shared/types";
 import { SEVERITY_LOOK, SEVERITY_ORDER } from "../status";
 import { StatusTag } from "./StatusTag";
 
-export function sortFindings(findings: Finding[]): Finding[] {
+function sortFindings(findings: Finding[]): Finding[] {
   return [...findings].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
 }
 

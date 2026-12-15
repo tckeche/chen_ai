@@ -1,14 +1,17 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import type { TaskDetail } from "@shared/types";
-import { api, errorMessage } from "../api";
+import { ApiFailure, api, errorMessage } from "../api";
+import { useAuth } from "../auth";
 import { ConfirmButton } from "../components/ConfirmButton";
 import { EvalLine } from "../components/EvalLine";
 import { FindingList } from "../components/FindingList";
 import { Glyph } from "../components/Glyph";
+import { SetupNotice } from "../components/SetupNotice";
 import { ErrorNote, Loading } from "../components/States";
 import { fmtBytes, fmtDate, fmtMemory, fmtSeconds, plural } from "../format";
 import { usePolling } from "../hooks/usePolling";
+import { useSetupStatus } from "../hooks/useSetupStatus";
 import { isLiveEval } from "../status";
 
 function YesNo({ value, yes = "Yes", no = "No" }: { value: boolean; yes?: string; no?: string }) {
@@ -25,7 +28,7 @@ function TitleBlock({ task }: { task: TaskDetail }) {
   return (
     <dl className="titleblock" aria-label="Task settings">
       <div>
-        <dt>Time for the agent</dt>
+        <dt>Time for each attempt</dt>
         <dd>{fmtSeconds(meta.agentTimeoutSec)}</dd>
       </div>
       <div>
@@ -57,7 +60,7 @@ function TitleBlock({ task }: { task: TaskDetail }) {
         </dd>
       </div>
       <div>
-        <dt>Tests run separately</dt>
+        <dt>Tests run in their own container</dt>
         <dd>
           <YesNo value={meta.separateVerifier} />
         </dd>
@@ -76,9 +79,16 @@ function TitleBlock({ task }: { task: TaskDetail }) {
   );
 }
 
+/** A fresh view for each task, so nothing from the last one can show under a new address. */
 export function TaskPage() {
   const { id = "" } = useParams();
+  return <TaskView key={id} id={id} />;
+}
+
+function TaskView({ id }: { id: string }) {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const [status] = useSetupStatus();
   // Set when an upload went through but its battery could not start.
   const location = useLocation();
   const startError = (location.state as { startError?: string } | null)?.startError ?? null;
@@ -88,22 +98,18 @@ export function TaskPage() {
   const [starting, setStarting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(startError);
 
-  useEffect(() => {
-    setTask(null);
-    setError(null);
-    setActionError(startError);
-  }, [id, startError]);
-
   usePolling(
-    async () => {
+    async (alive) => {
       try {
         const { task: loaded } = await api.getTask(id);
+        if (!alive()) return true;
         setTask(loaded);
         setError(null);
         return !loaded.evaluations.some((ev) => isLiveEval(ev.status));
       } catch (failure) {
+        if (!alive()) return true;
         setError(errorMessage(failure));
-        return true;
+        return failure instanceof ApiFailure && failure.status >= 400 && failure.status < 500;
       }
     },
     4000,
@@ -129,6 +135,9 @@ export function TaskPage() {
   }
 
   const liveEval = task.evaluations.find((ev) => isLiveEval(ev.status));
+  const blocked = status !== null && !status.ready;
+  // The panel already lists what is missing, so the same sentence is not repeated under it.
+  const shownActionError = blocked && actionError?.startsWith("Chen-AI is not set up") ? null : actionError;
 
   const start = async () => {
     setStarting(true);
@@ -171,15 +180,16 @@ export function TaskPage() {
               Open the running battery
             </Link>
           ) : (
-            <button type="button" className="btn btn-primary btn-big" disabled={starting} onClick={() => void start()}>
+            <button type="button" className="btn btn-primary btn-big" disabled={starting || blocked} onClick={() => void start()}>
               {starting ? "Starting" : "Run the battery"}
             </button>
           )}
         </div>
       </header>
 
-      {actionError && <ErrorNote message={actionError} />}
-      {error && <ErrorNote message={error} onRetry={() => setNonce(nonce + 1)} />}
+      {!liveEval && <SetupNotice status={status} isAdmin={user?.role === "admin"} />}
+      {shownActionError && <ErrorNote message={shownActionError} />}
+      {error && <ErrorNote message={`Could not refresh. ${error}`} onRetry={() => setNonce(nonce + 1)} />}
 
       {task.warnings.length > 0 && (
         <section className="block" aria-labelledby="warnings-title">
@@ -199,7 +209,7 @@ export function TaskPage() {
           </h2>
         </div>
         {task.evaluations.length === 0 ? (
-          <p className="muted">Not run yet.</p>
+          <p className="muted">No battery has been run on this task yet.</p>
         ) : (
           <ul className="task-list">
             {task.evaluations.map((ev) => (
@@ -223,7 +233,7 @@ export function TaskPage() {
         <div className="disclosure-body">
           <TitleBlock task={task} />
 
-          <h3 className="panel-title">Instruction, {plural(task.instructionWords, "word")}</h3>
+          <h3 className="panel-title">Instruction, {plural(task.instructionWords ?? 0, "word")}</h3>
           <pre className="sheet-text" tabIndex={0}>
             {task.instruction || "The instruction is empty."}
           </pre>

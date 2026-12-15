@@ -110,7 +110,7 @@ export function readTaskZip(zip: Buffer, fallbackName: string): TaskPackage {
   const meta: TaskMeta = {
     name: String(first(toml.name, md.name, toml.task?.name, fallbackName)),
     category: (first(md.category, toml.category) as string) ?? null,
-    difficulty: (first(md.difficulty, toml.difficulty) as string) ?? null,
+    difficulty: first(md.difficulty, toml.difficulty) ? String(first(md.difficulty, toml.difficulty)).toLowerCase() : null,
     agentTimeoutSec: num(first(agent.timeout_sec, toml.max_agent_timeout_sec), 900),
     verifierTimeoutSec: num(first(verifier.timeout_sec, toml.max_test_timeout_sec), 600),
     buildTimeoutSec: num(env.build_timeout_sec, 1800),
@@ -144,6 +144,23 @@ export function readTaskZip(zip: Buffer, fallbackName: string): TaskPackage {
     add("minor", `Instruction is ${words} words`, "The house rule is 150 to 300 words, about 250.", words < 150 ? "Check every graded requirement is stated." : "Trim it without dropping a graded requirement.");
   if (/[–—]/.test(instruction))
     add("minor", "Instruction contains long dashes", "Em and en dashes read as machine written.", "Replace them with commas or full stops.");
+  // House rule: nothing is graded that the instruction does not say. Report keys and output file
+  // names are the cheapest part of that to check before any money is spent.
+  const testSource = files
+    .filter((f) => f.path.startsWith("tests/") && /\.(py|sh)$/.test(f.path) && f.data.length < 500_000)
+    .map((f) => f.data.toString("utf8"))
+    .join("\n");
+  const graded = new Set<string>();
+  for (const m of testSource.matchAll(/\[\s*["']([a-z][a-z0-9]*(?:_[a-z0-9]+)+)["']\s*\]|\.get\(\s*["']([a-z][a-z0-9]*(?:_[a-z0-9]+)+)["']/g)) graded.add(m[1] ?? m[2]);
+  for (const m of testSource.matchAll(/["'/]([A-Za-z0-9_-]+\.(?:json|step|stp|FCStd|stl|csv|txt|iges|igs|brep))["']/g)) graded.add(m[1]);
+  const unnamed = [...graded].filter((name) => !instruction.includes(name) && !/^(reward|ctrf|test_|conftest)/.test(name)).slice(0, 12);
+  if (instruction.trim() && unnamed.length)
+    add(
+      "major",
+      "The tests look for names the instruction never mentions",
+      `Found in tests/ but not in instruction.md: ${unnamed.join(", ")}.`,
+      "If an agent must produce these, name them exactly in the instruction. If they are internal to the tests, ignore this.",
+    );
   if (toml.task_id === "" || md.task_id === "")
     add("note", "task_id is still empty in task.toml", "Realm needs the id from the task URL before you submit.", "Fill it in after creating the task in Realm.");
 

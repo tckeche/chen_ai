@@ -57,7 +57,7 @@ export function LoginPage() {
     <div className="login">
       <section className="login-bench" aria-hidden="true">
         <div className="login-bench-inner">
-          <p className="login-kicker">Pre-flight bench for Realm tasks</p>
+          <p className="login-kicker">Test bench for Realm tasks</p>
           <p className="login-thesis">Find the faults before the reviewer does.</p>
           <div className="login-rig">
             <div className="dim dim-on-dark">
@@ -69,8 +69,8 @@ export function LoginPage() {
               ))}
             </div>
             <div className="login-checks">
-              <span>Oracle must score 1</span>
-              <span>No-op must score 0</span>
+              <span>The solution must score 1</span>
+              <span>Doing nothing must score 0</span>
             </div>
           </div>
         </div>

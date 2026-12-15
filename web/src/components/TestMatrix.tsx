@@ -12,11 +12,10 @@ interface Props {
 /** Tests down the side, attempts across the top. Scrolls sideways inside its own box. */
 export function TestMatrix({ rows, runs, onSelectRun }: Props) {
   const groups = groupRuns(runs);
-  const ordered = groups.flatMap((group) => group.runs);
 
   return (
     <div className="matrix-wrap">
-      <div className="matrix-scroll" tabIndex={0} role="group" aria-label="Test by attempt matrix, scrolls sideways">
+      <div className="matrix-scroll" tabIndex={0} role="group" aria-label="Each test by attempt. Scrolls sideways.">
         <table className="matrix">
           <thead>
             <tr>
@@ -87,7 +86,7 @@ export function TestMatrix({ rows, runs, onSelectRun }: Props) {
         <span className="tone-go"><Glyph name="check" size={13} /> Passed</span>
         <span className="tone-nogo"><Glyph name="cross" size={13} /> Failed</span>
         <span className="tone-idle"><Glyph name="skip" size={13} /> Skipped</span>
-        <span className="muted">Blank: the test did not run in that attempt. {ordered.length} attempts, weakest model on the left.</span>
+        <span className="muted">Blank: the test did not run in that attempt. Weakest model on the left.</span>
       </p>
     </div>
   );

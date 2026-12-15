@@ -57,7 +57,7 @@ adminRouter.post("/settings/test", async (req, res) => {
   try {
     if (target === "anthropic" || target === "openai") {
       const key = await getKey(target);
-      if (!key) return void res.json({ ok: false, detail: "No key is saved yet." });
+      if (!key) return void res.json({ ok: false, detail: `${target === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"} is not set in Replit Secrets.` });
       const models = target === "anthropic" ? await testAnthropicKey(key) : await testOpenAIKey(key);
       const wanted = (await getSettings()).lineup.filter((s) => s.provider === target && s.count > 0).map((s) => s.model);
       const missing = wanted.filter((m) => !models.includes(m));

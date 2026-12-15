@@ -47,6 +47,17 @@ describe("task zip reader", () => {
     expect(titles).toMatch(/solve\.sh is missing/);
     expect(titles).toMatch(/latest tag/);
   });
+  it("flags report keys and files the tests read but the instruction never names", async () => {
+    const { readTaskZip } = await import("../server/task/package.js");
+    const tests = 'r = json.load(open("/app/output/report.json"))\nassert r["base_volume_mm3"] > 0\nassert r.get("raise_mm") == 10\n';
+    const named = readTaskZip(zipOf({ ...GOOD, "instruction.md": "Write report.json with base_volume_mm3 and raise_mm. ".repeat(20), "tests/test_outputs.py": tests }), "x");
+    expect(named.warnings.map((w) => w.title).join()).not.toMatch(/never mentions/);
+    const unnamed = readTaskZip(zipOf({ ...GOOD, "instruction.md": "Write report.json with base_volume_mm3. ".repeat(30), "tests/test_outputs.py": tests }), "x");
+    const hit = unnamed.warnings.find((w) => /never mentions/.test(w.title))!;
+    expect(hit.severity).toBe("major");
+    expect(hit.detail).toContain("raise_mm");
+    expect(hit.detail).not.toContain("base_volume_mm3");
+  });
 });
 
 describe("secrets", () => {
@@ -117,6 +128,13 @@ describe("rules report", () => {
     expect(stuck.difficulty).toBe("unsolved");
     expect(stuck.findings.map((f) => f.title)).toContain("Every attempt failed t2");
     expect(stuck.testMatrix.find((t) => t.name === "t1")!.passRate).toBe(1);
+
+    const mixed = rulesReport({ warnings: [], meta: { difficulty: "easy" } } as any, checks("passed") as any, [
+      run("Haiku", 1, "passed"), run("Luna", 1, "failed", ["t2"]), run("Sol", 1, "failed", ["t2"]), run("Opus", 1, "failed", ["t2"]),
+    ] as any);
+    expect(mixed.headline).toBe("Haiku passed. Luna, Sol and Opus did not.");
+    expect(mixed.findings.map((f) => f.title)).toContain("Haiku passed but Opus failed");
+    expect(mixed.findings.map((f) => f.title)).toContain("Marked easy in task.toml, but it reads as hard");
 
     const easy = rulesReport(pkg, checks("passed") as any, [run("Haiku", 1, "passed"), run("Opus", 1, "passed")] as any);
     expect(easy.difficulty).toBe("trivial");

@@ -88,7 +88,7 @@ export async function updateSettings(update: SettingsUpdate): Promise<Settings> 
     });
     await write("lineup", lineup);
   }
-  if (update.analyst?.model) await write("analyst", { provider: update.analyst.provider, model: update.analyst.model.trim() });
+  if (update.analyst && (update.analyst.model?.trim() || update.analyst.provider === "mock")) await write("analyst", { provider: update.analyst.provider, model: (update.analyst.model ?? "").trim() });
   if (update.limits) {
     const current = (await getSettings()).limits;
     await write("limits", {

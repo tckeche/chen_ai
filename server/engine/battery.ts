@@ -65,10 +65,31 @@ const CHECKS: Check[] = [
   { key: "noop", label: "Doing nothing scores 0", status: "pending", detail: null, reward: null, durationMs: null, log: null },
 ];
 
+/**
+ * Everything that would make a battery fail before it tells you anything about the task.
+ * Checked before a single container is built, and shown on the first screen.
+ */
+export async function setupProblems(settings?: Settings): Promise<string[]> {
+  const s = settings ?? (await getSettings());
+  const problems: string[] = [];
+  if (s.runner === "mock") return problems; // the demo runner needs nothing
+  const slots = s.lineup.filter((slot) => slot.count > 0);
+  if (!slots.length) problems.push("The lineup has no attempts.");
+  for (const [provider, envName] of [["anthropic", "ANTHROPIC_API_KEY"], ["openai", "OPENAI_API_KEY"]] as const)
+    if (slots.some((slot) => slot.provider === provider) && !s.keys[provider].set)
+      problems.push(`${envName} is missing, so ${slots.filter((slot) => slot.provider === provider).map((slot) => slot.label).join(", ")} cannot run.`);
+  if (slots.some((slot) => !slot.model)) problems.push("A lineup row has no model name.");
+  if (s.runner === "e2b" && !s.keys.e2b.set) problems.push("E2B_API_KEY is missing, so no task container can be started.");
+  if (s.runner === "docker") await getRunner("docker").selfTest().catch((err) => problems.push((err as Error).message));
+  return problems;
+}
+
 export async function startEvaluation(taskId: string): Promise<Evaluation> {
   const busy = await one("select id from evaluations where task_id = $1 and status in ('queued', 'running')", [taskId]);
   if (busy) throw Object.assign(new Error("A battery is already running for this task."), { status: 409 });
   const settings = await getSettings();
+  const problems = await setupProblems(settings);
+  if (problems.length) throw Object.assign(new Error(`Chen-AI is not set up to run yet. ${problems.join(" ")}`), { status: 409 });
   const lineup = settings.runner === "mock" ? demoLineup(settings.lineup) : settings.lineup;
   const id = crypto.randomUUID();
   const runs = planRuns(id, lineup);
@@ -136,6 +157,7 @@ async function execute(id: string, taskId: string, settings: Settings, lineup: L
     if (signal.aborted) return await finish("cancelled", null);
     if (!env) return await finish("failed", "The environment did not build, so nothing could be run.");
     const environment = env;
+    signal.addEventListener("abort", () => void environment.dispose().catch(() => undefined), { once: true });
 
     // 2. Sanity checks, the same two rv runs: the solution must pass and an untouched container must not.
     await patchEvaluation(id, { phase: "checks" });
@@ -178,7 +200,7 @@ async function execute(id: string, taskId: string, settings: Settings, lineup: L
     await Promise.all([sanity("oracle"), sanity("noop")]);
     if (signal.aborted) return await finish("cancelled", null);
     if (checks.some((c) => c.status === "failed"))
-      return await finish("done", "A sanity check failed, so the agents were not run. Fix the task first; it saves the API spend.");
+      return await finish("done", "The task failed a sanity check, so the attempts were not run. Fix the task first.");
 
     // 3. The battery itself.
     await patchEvaluation(id, { phase: "agents" });
@@ -208,7 +230,10 @@ async function attempt(run: Run, slot: LineupSlot, pkg: TaskPackage, env: Enviro
     sandbox = await env.createSandbox("agent", { internet: pkg.meta.allowInternet });
     if (sandbox instanceof SimulatedSandbox) sandbox.outcome = mockOutcome(run.model);
     const session = await createSession({ provider: run.provider, model: run.model, effort: slot.effort, system: agentSystemPrompt(pkg.meta.workdir) });
-    const seconds = Math.min(pkg.meta.agentTimeoutSec, settings.limits.maxAgentMinutes * 60);
+    // On E2B a machine may live one hour on the free plan, and the tests need part of that.
+    const hostCap = settings.runner === "e2b" ? Math.max(300, 3600 - pkg.meta.verifierTimeoutSec - 300) : Infinity;
+    const seconds = Math.min(pkg.meta.agentTimeoutSec, settings.limits.maxAgentMinutes * 60, hostCap);
+    const shortened = seconds < pkg.meta.agentTimeoutSec ? ` The task itself allows ${Math.round(pkg.meta.agentTimeoutSec / 60)} minutes.` : "";
     await emit("system", `${run.label} attempt ${run.attempt} started with ${run.model}. Time limit ${Math.round(seconds / 60)} minutes, ${settings.limits.maxTurns} turns.`);
 
     const result = await runAgent({
@@ -238,8 +263,13 @@ async function attempt(run: Run, slot: LineupSlot, pkg: TaskPackage, env: Enviro
       await emit("error", run.error);
       return;
     }
-    if (result.stop === "timeout") await emit("system", "Time is up. Scoring whatever is there.");
-    if (result.stop === "turns") await emit("system", "Turn limit reached. Scoring whatever is there.");
+    const limitNote =
+      result.stop === "timeout"
+        ? `Stopped at the ${Math.round(seconds / 60)} minute limit.${shortened}`
+        : result.stop === "turns"
+          ? `Stopped at the ${settings.limits.maxTurns} turn limit.`
+          : null;
+    if (limitNote) await emit("system", `${limitNote} Scoring whatever is there.`);
 
     run.status = "verifying";
     await saveRun(run);
@@ -247,7 +277,8 @@ async function attempt(run: Run, slot: LineupSlot, pkg: TaskPackage, env: Enviro
     run.reward = verdict.reward;
     run.tests = verdict.tests;
     await emit("verifier", `${verdict.log}\n\nReward: ${verdict.reward ?? "none"}`);
-    let status: RunStatus = verdict.reward !== null && verdict.reward >= 1 ? "passed" : result.stop === "timeout" ? "timeout" : "failed";
+    let status: RunStatus = verdict.reward !== null && verdict.reward >= 1 ? "passed" : limitNote ? "timeout" : "failed";
+    if (status === "timeout") run.error = limitNote;
     if (verdict.problem) {
       status = "error";
       run.error = verdict.problem;

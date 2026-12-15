@@ -2,6 +2,9 @@ import type {
   CheckStatus,
   EvalStatus,
   EvaluationSummary,
+  Phase,
+  Report,
+  Run,
   RunStatus,
   Severity,
   TestResult,
@@ -10,7 +13,7 @@ import type {
 import type { GlyphName } from "./components/Glyph";
 
 /** Tone drives colour. Every tone is always shown with a glyph and a word too. */
-export type Tone = "go" | "nogo" | "warn" | "live" | "idle";
+type Tone = "go" | "nogo" | "warn" | "live" | "idle";
 
 export interface StatusLook {
   label: string;
@@ -18,14 +21,14 @@ export interface StatusLook {
   glyph: GlyphName;
 }
 
-export const RUN_LOOK: Record<RunStatus, StatusLook> = {
+const RUN_LOOK: Record<RunStatus, StatusLook> = {
   queued: { label: "Waiting", tone: "idle", glyph: "dash" },
   running: { label: "Running", tone: "live", glyph: "live" },
   verifying: { label: "Testing", tone: "live", glyph: "live" },
   passed: { label: "Passed", tone: "go", glyph: "check" },
   failed: { label: "Failed", tone: "nogo", glyph: "cross" },
-  error: { label: "Error", tone: "warn", glyph: "bang" },
-  timeout: { label: "Timed out", tone: "warn", glyph: "clock" },
+  error: { label: "Did not finish", tone: "warn", glyph: "bang" },
+  timeout: { label: "Out of time", tone: "warn", glyph: "clock" },
   cancelled: { label: "Cancelled", tone: "idle", glyph: "skip" },
 };
 
@@ -57,6 +60,14 @@ export const SEVERITY_LOOK: Record<Severity, StatusLook> = {
   note: { label: "Note", tone: "idle", glyph: "dash" },
 };
 
+export const DIFFICULTY_LABEL: Record<Report["difficulty"], string | null> = {
+  trivial: "too easy",
+  easy: "easy",
+  medium: "medium",
+  hard: "hard",
+  unsolved: null, // the score already says nobody passed
+};
+
 export function isLiveEval(status: EvalStatus): boolean {
   return status === "queued" || status === "running";
 }
@@ -69,21 +80,36 @@ export function isOpenRun(status: RunStatus): boolean {
   return status === "queued" || isLiveRun(status);
 }
 
+/**
+ * True for an attempt that never started because the battery stopped first,
+ * for example when a sanity check failed. Nobody cancelled it, so it must not say "Cancelled".
+ */
+export function wasNotRun(run: Run, evalStatus: EvalStatus): boolean {
+  return run.status === "cancelled" && evalStatus !== "cancelled" && !run.startedAt;
+}
+
+const NOT_RUN: StatusLook = { label: "Not run", tone: "idle", glyph: "dash" };
+const STOPPED: StatusLook = { label: "Stopped", tone: "idle", glyph: "skip" };
+
+/** The look of one attempt. Needs the battery's status to tell "cancelled" from "never run". */
+export function runLook(run: Run, evalStatus: EvalStatus): StatusLook {
+  if (run.status !== "cancelled" || evalStatus === "cancelled") return RUN_LOOK[run.status];
+  return run.startedAt ? STOPPED : NOT_RUN;
+}
+
+const PHASE_TEXT: Record<Phase, string> = {
+  queued: "Waiting to start",
+  build: "Building the environment",
+  checks: "Running the sanity checks",
+  agents: "Running the attempts",
+  analysis: "Writing the report",
+  done: "Writing the report",
+};
+
 /** What the battery is doing right now, in plain words. */
 export function stepText(ev: EvaluationSummary): string {
-  switch (ev.phase) {
-    case "queued":
-      return "Waiting to start";
-    case "build":
-      return "Building the environment";
-    case "checks":
-      return "Checking the task itself";
-    case "agents":
-      return `Agents are working: ${ev.finished} of ${ev.total} finished`;
-    case "analysis":
-    case "done":
-      return "Writing the report";
-  }
+  if (ev.phase === "agents") return `Running the attempts: ${ev.finished} of ${ev.total} finished`;
+  return PHASE_TEXT[ev.phase] ?? "Running";
 }
 
 /** Rough overall progress of a live battery, 0 to 100. */
@@ -96,11 +122,13 @@ export function stepPercent(ev: EvaluationSummary): number {
     case "checks":
       return 14;
     case "agents":
-      return Math.round(20 + 70 * (ev.total > 0 ? ev.finished / ev.total : 0));
+      return Math.round(20 + 70 * (ev.total > 0 ? Math.min(1, ev.finished / ev.total) : 0));
     case "analysis":
       return 94;
     case "done":
       return 100;
+    default:
+      return 2;
   }
 }
 
@@ -109,15 +137,20 @@ export function describeEvaluation(ev: EvaluationSummary): StatusLook & { detail
   const score = `${ev.passed} of ${ev.total} passed`;
   switch (ev.status) {
     case "queued":
-      return { label: "Waiting", tone: "idle", glyph: "dash", detail: "Waiting to start" };
+      return { label: "Waiting", tone: "idle", glyph: "dash", detail: null };
     case "running":
       return { label: "Running", tone: "live", glyph: "live", detail: stepText(ev) };
     case "done":
+      // A broken task usually means the attempts were never run, so "0 of 8 passed" would mislead.
+      if (ev.verdict === "broken") return { ...VERDICT_LOOK.broken, detail: ev.passed > 0 ? score : "Fix the task first" };
       if (ev.verdict) return { ...VERDICT_LOOK[ev.verdict], detail: score };
       return { label: "Finished", tone: "idle", glyph: "check", detail: score };
     case "failed":
-      return { label: "Stopped", tone: "nogo", glyph: "cross", detail: ev.total > 0 && ev.finished > 0 ? score : null };
+      if (ev.verdict === "broken") return { ...VERDICT_LOOK.broken, detail: "Fix the task first" };
+      return { label: "Did not finish", tone: "nogo", glyph: "cross", detail: null };
     case "cancelled":
-      return { label: "Cancelled", tone: "idle", glyph: "skip", detail: ev.finished > 0 ? score : null };
+      return { label: "Cancelled", tone: "idle", glyph: "skip", detail: ev.passed > 0 ? `${ev.passed} passed before that` : null };
+    default:
+      return { label: "Unknown", tone: "idle", glyph: "dash", detail: null };
   }
 }

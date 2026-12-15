@@ -40,6 +40,10 @@
   background: var(--nogo-bright);
 }
 
+.verdict-word.tone-idle {
+  background: #c9d1db;
+}
+
 .verdict-text {
   flex: 1;
   min-width: 0;
@@ -60,6 +64,28 @@
   margin-top: 10px;
   color: #aab5c5;
   font-size: 15px;
+}
+
+/* Why the task is broken, in full, so nobody has to open anything to find out. */
+.verdict-reasons {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+  max-width: 78ch;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #dfe5ee;
+  overflow-wrap: anywhere;
+}
+
+.verdict-reasons li {
+  padding-left: 12px;
+  border-left: 3px solid var(--nogo-bright);
+}
+
+.verdict-reasons strong {
+  color: #fff;
+  font-weight: 600;
 }
 
 .verdict-score strong {
@@ -137,12 +163,6 @@
   font-size: 20px;
   font-weight: 600;
   line-height: 1.15;
-}
-
-.check-expects {
-  margin-top: 2px;
-  color: var(--ink-3);
-  font-size: 13px;
 }
 
 .check-detail {
@@ -401,7 +421,9 @@
   color: var(--blue-deep);
 }
 
+/* The reason an attempt stopped is short. Show the whole sentence where it fits. */
 .strip-line-error {
+  -webkit-line-clamp: 5;
   color: var(--warn);
 }
 

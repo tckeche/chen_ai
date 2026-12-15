@@ -15,25 +15,27 @@ Create a new Repl with "Import from GitHub", choose `tckeche/chen_ai`, then past
 
 Sign in at the public URL with `tamuka` and that password.
 
-## 2. The E2B key (about three minutes)
+## 2. The three keys
 
-Replit cannot run Docker, and every Realm task brings its own Dockerfile. E2B builds that Dockerfile in the cloud and gives each attempt its own machine.
+Keys live in Replit Secrets, not in the app. Open the Repl, choose Secrets (the padlock), and add these three. After adding or changing one, restart the app.
+
+**`E2B_API_KEY`** Replit cannot run Docker, and every Realm task brings its own Dockerfile. E2B builds that Dockerfile in the cloud and gives each attempt its own machine.
 
 1. Go to https://e2b.dev and choose Sign up. Signing in with GitHub is quickest. New accounts get free credit.
 2. In the E2B dashboard, open "API Keys" in the left menu and press "Create key". Name it `chen-ai`.
-3. Copy the key. It starts with `e2b_`. It is shown once.
-4. In Chen-AI, open Settings, paste it into the E2B box and press Save, then Test. It should say a sandbox started and answered.
+3. Copy the key. It starts with `e2b_` and is shown once. Paste it into the Secret.
 
-On the free E2B plan one machine can live for an hour, so a task whose agent timeout plus test timeout is over about 45 minutes needs the paid plan or a lower "longest attempt" in Settings, Advanced.
+On the free E2B plan one machine can live for an hour, so Chen-AI gives each attempt at most an hour less the task's test time. An attempt cut short this way is shown as "Out of time" with the reason.
 
-## 3. The model keys
+**`ANTHROPIC_API_KEY`** From https://platform.claude.com, "API keys", "Create key".
 
-These are API keys, which are billed separately from a ChatGPT or Claude subscription.
+**`OPENAI_API_KEY`** From https://platform.openai.com/api-keys, "Create new secret key".
 
-- Anthropic: https://platform.claude.com, then "API keys", then "Create key". Paste it into the Anthropic box.
-- OpenAI: https://platform.openai.com/api-keys, then "Create new secret key". Paste it into the OpenAI box.
+These are API keys. They are billed separately from a ChatGPT or Claude subscription.
 
-Press Test on each. If Test says a lineup model cannot be seen, open Advanced and correct the model name. The defaults are `claude-haiku-5-5`, `gpt-6-luna`, `gpt-6-sol`, `claude-opus-5-5` and `gpt-6-astra`.
+## 3. Check the setup
+
+Sign in and look at the first screen. If anything is missing it says so in one sentence. In Settings, press Test next to each key. If Test says a lineup model cannot be seen, open Advanced and correct the model name. The defaults are `claude-haiku-5-5`, `gpt-6-luna`, `gpt-6-sol`, `claude-opus-5-5` and `gpt-6-astra`.
 
 ## 4. Add your people
 

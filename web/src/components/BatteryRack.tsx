@@ -1,7 +1,7 @@
-import type { Run } from "@shared/types";
+import type { EvalStatus, Run } from "@shared/types";
 import { elapsedMs, fmtDuration } from "../format";
 import { useNow } from "../hooks/useNow";
-import { RUN_LOOK, isLiveRun } from "../status";
+import { isLiveRun, runLook } from "../status";
 import { Glyph } from "./Glyph";
 
 interface Group {
@@ -33,14 +33,15 @@ function stripLine(run: Run, live: boolean): { text: string; kind: "tests" | "ac
     const passed = run.tests.filter((t) => t.status === "passed").length;
     return { text: `Tests ${passed} of ${run.tests.length}`, kind: "tests" };
   }
-  if (run.status === "queued" || live) return null;
-  return { text: "No test results", kind: "quiet" };
+  if (run.status === "failed" || run.status === "passed") return { text: "No test results", kind: "quiet" };
+  // Waiting, running without news yet, cancelled or never run: the block above says it all.
+  return null;
 }
 
-function Strip({ run, now, selected, onSelect }: { run: Run; now: number; selected: boolean; onSelect: () => void }) {
-  const look = RUN_LOOK[run.status];
+function Strip({ run, evalStatus, now, selected, onSelect }: { run: Run; evalStatus: EvalStatus; now: number; selected: boolean; onSelect: () => void }) {
+  const look = runLook(run, evalStatus);
   const live = isLiveRun(run.status);
-  const elapsed = elapsedMs(run.startedAt, run.finishedAt, now);
+  const elapsed = elapsedMs(run.startedAt, run.finishedAt, live ? now : null);
   const line = stripLine(run, live);
 
   return (
@@ -64,6 +65,8 @@ function Strip({ run, now, selected, onSelect }: { run: Run; now: number; select
 
 interface Props {
   runs: Run[];
+  /** The battery's status, to tell an attempt someone cancelled from one that was never run. */
+  evalStatus: EvalStatus;
   selectedId: string | null;
   onSelect: (runId: string) => void;
 }
@@ -72,7 +75,7 @@ interface Props {
  * The signature view: every attempt side by side, weakest model on the left,
  * each group of attempts under a bracket carrying the model's name.
  */
-export function BatteryRack({ runs, selectedId, onSelect }: Props) {
+export function BatteryRack({ runs, evalStatus, selectedId, onSelect }: Props) {
   const now = useNow(runs.some((run) => isLiveRun(run.status)));
   const groups = groupRuns(runs);
 
@@ -85,7 +88,7 @@ export function BatteryRack({ runs, selectedId, onSelect }: Props) {
           </div>
           <ol className="rack-strips" style={{ gridTemplateColumns: `repeat(${group.runs.length}, minmax(0, 1fr))` }}>
             {group.runs.map((run) => (
-              <Strip key={run.id} run={run} now={now} selected={run.id === selectedId} onSelect={() => onSelect(run.id)} />
+              <Strip key={run.id} run={run} evalStatus={evalStatus} now={now} selected={run.id === selectedId} onSelect={() => onSelect(run.id)} />
             ))}
           </ol>
         </section>

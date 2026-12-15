@@ -215,6 +215,17 @@ export interface TranscriptEvent {
   exitCode?: number | null;
 }
 
+/** Whether a battery can run right now, for the first screen. */
+export interface SetupStatus {
+  ready: boolean;
+  /** Plain sentences saying what is missing. Empty when ready. */
+  problems: string[];
+  /** True when the demo runner is on: attempts are simulated, nothing is really run. */
+  demo: boolean;
+  attempts: number;
+  lineup: string; // "2 Haiku, 2 Luna, 2 Sol, 1 Opus, 1 Astra"
+}
+
 export interface ApiError {
   error: string;
 }

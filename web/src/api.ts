@@ -2,6 +2,7 @@ import type {
   Evaluation,
   Settings,
   SettingsUpdate,
+  SetupStatus,
   TaskDetail,
   TaskSummary,
   TranscriptEvent,
@@ -15,6 +16,14 @@ export class ApiFailure extends Error {
     super(message);
     this.name = "ApiFailure";
     this.status = status;
+  }
+}
+
+/** Thrown when the person cancels their own upload. Not something to show as an error. */
+export class UploadAborted extends Error {
+  constructor() {
+    super("Upload cancelled.");
+    this.name = "UploadAborted";
   }
 }
 
@@ -112,6 +121,7 @@ export const api = {
     request<TestResult>("POST", "/api/admin/settings/test", { body: { target } }),
 
   // Tasks
+  getStatus: () => request<{ status: SetupStatus }>("GET", "/api/status"),
   listTasks: () => request<{ tasks: TaskSummary[] }>("GET", "/api/tasks"),
   getTask: (id: string) => request<{ task: TaskDetail }>("GET", `/api/tasks/${encodeURIComponent(id)}`),
   deleteTask: (id: string) => request<{ ok: true }>("DELETE", `/api/tasks/${encodeURIComponent(id)}`),
@@ -129,9 +139,10 @@ export const api = {
       "GET",
       `/api/runs/${encodeURIComponent(runId)}/transcript?after=${encodeURIComponent(String(after))}`,
     ),
-
-  health: () => request<{ ok: true }>("GET", "/api/health"),
 };
+
+/** The server sends at most this many transcript events in one answer. */
+export const TRANSCRIPT_PAGE = 2000;
 
 export interface UploadHandle {
   promise: Promise<{ task: TaskDetail }>;
@@ -149,7 +160,7 @@ function uploadTask(file: File, onProgress: (fraction: number) => void): UploadH
       if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
     };
     xhr.onerror = () => reject(new ApiFailure(fallbackMessage(0), 0));
-    xhr.onabort = () => reject(new ApiFailure("Upload cancelled.", 0));
+    xhr.onabort = () => reject(new UploadAborted());
     xhr.onload = () => {
       let parsed: unknown = null;
       try {
@@ -162,6 +173,10 @@ function uploadTask(file: File, onProgress: (fraction: number) => void): UploadH
         return;
       }
       if (xhr.status === 401) onUnauthorized?.();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        reject(new ApiFailure("The server sent an answer that could not be read. Try again.", xhr.status));
+        return;
+      }
       reject(new ApiFailure(messageFrom(parsed, xhr.status), xhr.status));
     };
     const form = new FormData();

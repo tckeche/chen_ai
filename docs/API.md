@@ -25,6 +25,7 @@ Every type named below is defined in `shared/types.ts`. Errors are `{ "error": "
 ## Tasks (a user sees their own tasks, the admin sees all)
 | Method | Path | Body | Returns |
 |---|---|---|---|
+| GET | `/api/status` | | `{ status: SetupStatus }` whether a battery can run right now, and what is missing |
 | GET | `/api/tasks` | | `{ tasks: TaskSummary[] }` newest first |
 | POST | `/api/tasks` | multipart, field `file` (.zip, 200 MB max) | `{ task: TaskDetail }` (400 with a reason when the zip is not a task) |
 | GET | `/api/tasks/:id` | | `{ task: TaskDetail }` |

@@ -23,6 +23,18 @@ function matrix(runs: Run[]): TestMatrixRow[] {
   return [...rows.values()];
 }
 
+const join = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`);
+
+/** "Sol and Opus passed. Haiku, Luna and Astra did not." Says more than a count the page already shows. */
+function whoPassed(runs: Run[], attempted: Run[]): string {
+  const labels = [...new Set(attempted.map((r) => r.label))];
+  const won = labels.filter((l) => attempted.some((r) => r.label === l && r.status === "passed"));
+  const lost = labels.filter((l) => !won.includes(l));
+  if (!won.length) return "No model passed.";
+  if (!lost.length) return "Every model passed.";
+  return `${join(won)} passed. ${join(lost)} did not.`;
+}
+
 /** The report that needs no model: straight from the numbers. Always produced, and the fallback. */
 export function rulesReport(pkg: TaskPackage, checks: Check[], runs: Run[]): Report {
   const findings: Finding[] = [];
@@ -75,6 +87,37 @@ export function rulesReport(pkg: TaskPackage, checks: Check[], runs: Run[]): Rep
         });
   }
 
+  // Models are listed weakest first. A weaker model passing where a stronger one failed is worth a look.
+  const order = [...new Set(runs.map((r) => r.slot))];
+  const rateOf = (slot: string) => {
+    const group = attempted.filter((r) => r.slot === slot);
+    return group.length ? group.filter((r) => r.status === "passed").length / group.length : null;
+  };
+  for (let weak = 0; weak < order.length; weak++)
+    for (let strong = order.length - 1; strong > weak; strong--) {
+      const a = rateOf(order[weak]);
+      const b = rateOf(order[strong]);
+      if (a === null || b === null || !(a === 1 && b === 0)) continue;
+      const label = (slot: string) => runs.find((r) => r.slot === slot)!.label;
+      findings.push({
+        severity: "minor",
+        title: `${label(order[weak])} passed but ${label(order[strong])} failed`,
+        detail: "A weaker model beat a stronger one. That usually means the result turns on an assumption rather than on skill.",
+        fix: "Open both attempts and compare what each assumed. Then state that point in the instruction.",
+      });
+      weak = order.length; // one such finding is enough
+      break;
+    }
+
+  const capped = runs.filter((r) => r.status === "timeout");
+  if (capped.length)
+    findings.push({
+      severity: "note",
+      title: `${capped.length} ${capped.length === 1 ? "attempt" : "attempts"} ran out of time or turns`,
+      detail: uniq(capped.map((r) => `${name(r)}: ${r.error ?? "stopped at the limit"}`), 8).join(" "),
+      fix: "If the limit here is lower than the task's own, raise it in Settings, Advanced before reading this as a real failure.",
+    });
+
   const unclear = new Map<string, string[]>();
   for (const run of runs) for (const item of run.debrief?.unclear ?? []) unclear.set(item, [...(unclear.get(item) ?? []), name(run)]);
   for (const [item, who] of [...unclear].slice(0, 6))
@@ -90,19 +133,36 @@ export function rulesReport(pkg: TaskPackage, checks: Check[], runs: Run[]): Rep
 
   const rate = attempted.length ? passed.length / attempted.length : 0;
   const difficulty: Report["difficulty"] = !attempted.length || rate === 0 ? "unsolved" : rate === 1 ? "trivial" : rate >= 0.75 ? "easy" : rate >= 0.4 ? "medium" : "hard";
+  // Does it land where task.toml says it should?
+  const tiers = ["easy", "medium", "hard"];
+  const target = tiers.indexOf(pkg.meta?.difficulty ?? "");
+  const landed = { trivial: 0, easy: 0, medium: 1, hard: 2, unsolved: 3 }[difficulty];
+  if (attempted.length >= 4 && target >= 0 && Math.abs(landed - target) >= 1)
+    findings.push({
+      severity: Math.abs(landed - target) >= 2 ? "major" : "note",
+      title: `Marked ${tiers[target]} in task.toml, but it reads as ${difficulty}`,
+      detail: `${passed.length} of ${attempted.length} attempts passed.`,
+      fix: landed > target ? "Check nothing is hidden from the agents, or raise the tier in task.toml." : "Make the engineering harder, or lower the tier in task.toml.",
+    });
+
   const broken = checks.some((c) => c.status === "failed") || findings.some((f) => f.severity === "blocker");
   const verdict: Verdict = broken ? "broken" : findings.some((f) => f.severity === "major") || !attempted.length ? "needs_work" : "ready";
   const headline = broken
     ? "The task is not sound yet. Fix the blockers before spending more runs."
     : attempted.length
-      ? `${passed.length} of ${attempted.length} attempts passed.`
+      ? whoPassed(runs, attempted)
       : "No attempt finished, so there is nothing to judge yet.";
 
   return {
     verdict,
     headline,
     difficulty,
-    summary: headline,
+    summary: attempted.length
+      ? `${headline} By model, weakest first: ${order.map((slot) => {
+          const group = attempted.filter((r) => r.slot === slot);
+          return group.length ? `${group[0].label} ${group.filter((r) => r.status === "passed").length} of ${group.length}` : null;
+        }).filter(Boolean).join(", ")}.`
+      : headline,
     findings: findings.sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]),
     easy: uniq(runs.flatMap((r) => r.debrief?.easy ?? []), 6),
     hard: uniq(runs.flatMap((r) => r.debrief?.hard ?? []), 6),
@@ -132,6 +192,16 @@ Reply with only a JSON object, no code fence:
   "hard": ["what agents found hard"]
 }
 Use "broken" only when the task cannot be trusted as it stands. Write plainly, with short sentences and no dashes. Do not use the bash tool.`;
+
+/**
+ * Failed checks and static faults in the zip are facts, not opinions. They stay in the report
+ * even if the analyst model leaves them out.
+ */
+function withFacts(fromModel: Finding[], fromRules: Finding[]): Finding[] {
+  const facts = fromRules.filter((f) => f.severity === "blocker" || /tests look for names|solve\.sh is missing|reward file/.test(f.title));
+  const have = new Set(fromModel.map((f) => f.title.toLowerCase()));
+  return [...facts.filter((f) => !have.has(f.title.toLowerCase())), ...fromModel];
+}
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}\n[cut]` : s);
 
@@ -188,7 +258,7 @@ export async function writeReport(pkg: TaskPackage, checks: Check[], runs: Run[]
       headline: String(obj.headline ?? base.headline),
       difficulty: oneOf(obj.difficulty, ["trivial", "easy", "medium", "hard", "unsolved"] as const, base.difficulty),
       summary: String(obj.summary ?? base.summary),
-      findings: (findings.length ? findings : base.findings).sort((a: Finding, b: Finding) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]),
+      findings: withFacts(findings.length ? findings : base.findings, base.findings).sort((a: Finding, b: Finding) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]),
       easy: strings(obj.easy, base.easy),
       hard: strings(obj.hard, base.hard),
       testMatrix: base.testMatrix,

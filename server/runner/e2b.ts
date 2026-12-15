@@ -10,6 +10,7 @@ import { OUTPUT_CAP, type Environment, type ExecResult, type Runner, type Sandbo
 // Cloud sandboxes for hosts that cannot run Docker (Replit). The task's Dockerfile is built
 // into an E2B template once per evaluation, and every attempt gets its own sandbox from it.
 
+const HOUR_MS = 3600 * 1000;
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 async function requireKey(): Promise<string> {
@@ -24,7 +25,7 @@ class E2BSandbox implements Sandbox {
   async exec(command: string, opts: { timeoutSec: number; cwd?: string }): Promise<ExecResult> {
     const clip = (s: string) => (s.length > OUTPUT_CAP ? s.slice(0, OUTPUT_CAP) : s);
     try {
-      const r = await this.box.commands.run(`bash -lc ${q(command)} 2>&1`, {
+      const r = await this.box.commands.run(`bash -c ${q(command)} 2>&1`, {
         cwd: opts.cwd,
         user: "root",
         timeoutMs: Math.ceil(opts.timeoutSec) * 1000,
@@ -127,10 +128,13 @@ export const e2bRunner: Runner = {
 
     return {
       async createSandbox(role, opts) {
-        const box = await E2B.create(templates[role] ?? templates.agent!, {
-          apiKey,
-          timeoutMs: lifetimeMs,
-          allowInternetAccess: opts.internet,
+        const start = (timeoutMs: number) =>
+          E2B.create(templates[role] ?? templates.agent!, { apiKey, timeoutMs, allowInternetAccess: opts.internet });
+        // The free E2B plan refuses machines that live longer than an hour. Fall back to one hour
+        // instead of failing; the attempt's own time limit is shortened to match in battery.ts.
+        const box = await start(lifetimeMs).catch((err) => {
+          if (lifetimeMs <= HOUR_MS) throw err;
+          return start(HOUR_MS);
         });
         const sandbox = new E2BSandbox(box);
         open.add(sandbox);
@@ -138,6 +142,8 @@ export const e2bRunner: Runner = {
       },
       async dispose() {
         await Promise.all([...open].map((s) => s.destroy()));
+        // Templates are per battery. Remove them so they do not pile up in the E2B account.
+        for (const name of Object.values(templates)) await Template.delete(name, { apiKey }).catch(() => undefined);
       },
     };
   },

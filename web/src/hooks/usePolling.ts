@@ -5,8 +5,11 @@ import { useEffect, useRef } from "react";
  * Stops when `tick` resolves to true (done), on unmount, and when `key` is null.
  * Waits while the tab is hidden and picks up again when it is shown.
  * Changing `key` restarts the loop.
+ *
+ * `tick` is handed `alive`. It turns false once the key has changed or the page is gone,
+ * so a slow answer for an old key can be dropped instead of overwriting the new page.
  */
-export function usePolling(tick: () => Promise<boolean>, intervalMs: number, key: string | null): void {
+export function usePolling(tick: (alive: () => boolean) => Promise<boolean>, intervalMs: number, key: string | null): void {
   const tickRef = useRef(tick);
   tickRef.current = tick;
 
@@ -24,7 +27,7 @@ export function usePolling(tick: () => Promise<boolean>, intervalMs: number, key
       }
       let done = false;
       try {
-        done = await tickRef.current();
+        done = await tickRef.current(() => !stopped);
       } catch {
         done = false;
       }

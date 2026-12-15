@@ -16,7 +16,7 @@ There is one kind of user. The superadmin creates each account and the site gene
 
 ## Keys
 
-The OpenAI, Anthropic and E2B keys are pasted once into Settings. They are encrypted with AES-256-GCM under `CHEN_SECRET` before they touch the database, are never sent back to the browser (only the last four characters), and are stripped from any error text before it is stored. Nothing in this repository or its logs contains a key.
+The OpenAI, Anthropic and E2B keys are read from environment variables (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `E2B_API_KEY`), which on Replit means Secrets. They are never stored in the database, never sent to the browser, and are stripped from any error text before it is stored. Nothing in this repository or its logs contains a key.
 
 ## Run it locally
 
@@ -30,7 +30,7 @@ npm run build && npm start    # the site, at http://localhost:5000
 
 On first start the superadmin is created and its password is printed once (or set `ADMIN_PASSWORD`). With no `DATABASE_URL`, an embedded Postgres in `./data` is used, so there is nothing to install. `npm run sample` writes `samples/sales-report.zip`, a small task you can upload.
 
-To try the site with no Docker and no keys, choose the demo runner in Settings, Advanced. It simulates attempts and says so.
+The runner defaults to E2B. For local Docker runs choose Docker in Settings, Advanced. To try the site with no Docker and no keys, choose the demo runner there. It simulates attempts and says so.
 
 Hosting on Replit, the E2B key and the model keys are covered step by step in [docs/REPLIT.md](docs/REPLIT.md).
 

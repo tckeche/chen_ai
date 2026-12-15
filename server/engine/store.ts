@@ -2,7 +2,9 @@ import type { Check, Evaluation, EvaluationSummary, Report, Run, RunnerKind, Tra
 import { iso, j, one, q } from "../db.js";
 
 const PASSED = new Set(["passed"]);
-const FINISHED = new Set(["passed", "failed", "error", "timeout", "cancelled"]);
+/** Attempts that actually ran to an end. A cancelled or skipped attempt is over, but it did not finish. */
+const FINISHED = new Set(["passed", "failed", "error", "timeout"]);
+const OVER = new Set([...FINISHED, "cancelled"]);
 
 function summarise(row: any, runs: Run[]): EvaluationSummary {
   return {
@@ -104,9 +106,11 @@ export async function failInterrupted(): Promise<void> {
   const stuck = await q<{ id: string }>("select id from evaluations where status in ('queued', 'running')");
   for (const { id } of stuck) {
     for (const run of await runsOf(id)) {
-      if (FINISHED.has(run.status)) continue;
+      if (OVER.has(run.status)) continue;
       await saveRun({ ...run, status: "cancelled", error: "The server restarted during this battery.", lastActivity: null });
     }
-    await patchEvaluation(id, { status: "failed", phase: "done", error: "The server restarted during this battery. Run it again.", finished: true });
+    const row = await one<{ checks: Check[] }>("select checks from evaluations where id = $1", [id]);
+    const checks = (row?.checks ?? []).map((c) => (c.status === "pending" || c.status === "running" ? { ...c, status: "skipped" as const } : c));
+    await patchEvaluation(id, { status: "failed", phase: "done", checks, error: "The server restarted during this battery. Run it again.", finished: true });
   }
 }
