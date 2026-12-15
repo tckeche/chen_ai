@@ -39,6 +39,9 @@ export function Layout() {
             <NavLink to="/" end className={linkClass}>
               Tasks
             </NavLink>
+            <NavLink to="/spending" className={linkClass}>
+              Spending
+            </NavLink>
             {user?.role === "admin" && (
               <>
                 <NavLink to="/admin/users" className={linkClass}>

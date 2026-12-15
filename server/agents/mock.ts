@@ -78,7 +78,7 @@ export const MOCK_MODELS = Object.keys(SCRIPTS);
 
 export function mockSession(opts: SessionOptions): ModelSession {
   const script = pick(opts.model);
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, output: 0, cached: 0 };
   let step = 0;
   return {
     usage,

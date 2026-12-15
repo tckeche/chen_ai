@@ -162,6 +162,9 @@ describe("rules report on the Realm ladder", () => {
     const hard = rulesReport(pkg, checks("passed"), ladder("ppff", "pfff", "ppppffff", "ppff"));
     expect([hard.tier, hard.verdict, hard.genuinePasses]).toEqual(["hard", "ready", 9]);
     expect(hard.headline).toBe("Qualifies as Hard.");
+    expect(hard.plain).toMatch(/^The task itself is sound/);
+    expect(hard.plain).toMatch(/9 were real passes and 11 were fair failures/);
+    expect(hard.plain).toMatch(/the task is ready and qualifies as Hard/);
 
     const medium = rulesReport(pkg, checks("passed"), ladder("ppff", "pfff", "pppppfff", "pppf"));
     expect([medium.tier, medium.verdict]).toEqual(["medium", "ready"]);
@@ -257,5 +260,18 @@ describe("model retry", () => {
     await expect(sendWithRetry({ session, signal: abort.signal, emit: async () => undefined } as any, { text: "hi" }, [30])).rejects.toThrow("rate limited");
     expect(sends).toBe(1);
     expect(Date.now() - started).toBeLessThan(5000);
+  });
+});
+
+describe("spending estimates", () => {
+  it("prices cached input lower and reports an unknown model as unpriced", async () => {
+    const { tokenCost, sandboxCost } = await import("../server/prices.js");
+    // 1M input of which 800k cached, 100k output on Sol: 0.2 x $2 + 0.8 x $0.20 + 0.1 x $10
+    expect(tokenCost("gpt-6-sol", 1_000_000, 800_000, 100_000)).toBeCloseTo(1.56, 6);
+    expect(tokenCost("gpt-6-sol-2026-09-22", 1_000_000, 0, 0)).toBeCloseTo(2, 6);
+    expect(tokenCost("some-new-model", 10, 0, 10)).toBeNull();
+    expect(tokenCost("mock-good", 5000, 0, 500)).toBe(0);
+    expect(sandboxCost("e2b", 3600, 2, 1024)).toBeCloseTo(0.117, 3);
+    expect(sandboxCost("docker", 3600, 2, 1024)).toBe(0);
   });
 });

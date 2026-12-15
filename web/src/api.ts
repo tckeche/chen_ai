@@ -1,6 +1,7 @@
 import type {
   Evaluation,
   RunVerdict,
+  Spend,
   Settings,
   SettingsUpdate,
   SetupStatus,
@@ -131,6 +132,7 @@ export const api = {
   // Evaluations
   startEvaluation: (taskId: string) =>
     request<{ evaluation: Evaluation }>("POST", `/api/tasks/${encodeURIComponent(taskId)}/evaluations`),
+  getSpend: () => request<{ spend: Spend }>("GET", "/api/spend"),
   getEvaluation: (id: string) =>
     request<{ evaluation: Evaluation }>("GET", `/api/evaluations/${encodeURIComponent(id)}`),
   cancelEvaluation: (id: string) =>

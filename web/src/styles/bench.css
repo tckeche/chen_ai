@@ -371,6 +371,40 @@
     var(--nogo-soft);
 }
 
+/* Once a run has its verdict, the lamp shows the verdict: fair failure green, genuine pass purple, false result red. */
+.lamp-v-true_fail {
+  background: var(--go);
+  color: #fff;
+}
+
+.lamp-v-true_pass {
+  background: var(--prime);
+  color: #fff;
+}
+
+.lamp-v-false_pass,
+.lamp-v-false_fail {
+  background:
+    repeating-linear-gradient(135deg, transparent 0 7px, color-mix(in srgb, var(--nogo) 16%, transparent) 7px 8.5px),
+    var(--nogo-soft);
+}
+
+.lamp-v-invalid {
+  border: 1.5px dashed var(--line-strong);
+  background: transparent;
+}
+
+.plain {
+  margin: 0;
+  max-width: 72ch;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--blue);
+  background: var(--paper, #fff);
+  font-size: 16px;
+  line-height: 1.6;
+}
+
 .lamp-error,
 .lamp-timeout {
   border-style: dashed;

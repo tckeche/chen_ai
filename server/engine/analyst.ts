@@ -202,6 +202,8 @@ export function rulesReport(pkg: TaskPackage, checks: Check[], runs: Run[]): Rep
     tier,
     ladder,
     genuinePasses: truePasses.length,
+    plain: "",
+    usage: null,
     summary,
     analysis: null,
     findings,
@@ -240,7 +242,51 @@ function finish(report: Report, checks: Check[], runs: Run[]): Report {
               : tier === "unknown"
                 ? "The ladder did not finish."
                 : `Qualifies as ${TIER_NAME[tier]}.${notMet ? ` ${notMet.label} was over its limit (${whyNotMet(notMet)}), so ${notMet.unlocks} is out.` : ""}${verdict === "ready" ? "" : " There are still points to fix first."}`;
-  return { ...report, verdict, headline, findings };
+  return { ...report, verdict, headline, findings, plain: plainSummary(report, verdict, checks, runs, findings) };
+}
+
+/** The whole story in words anyone can follow. No jargon, no test names. */
+function plainSummary(report: Report, verdict: Verdict, checks: Check[], runs: Run[], findings: Finding[]): string {
+  const out: string[] = [];
+  const failedCheck = checks.find((c) => c.status === "failed");
+  const ran = runs.filter((r) => !["skipped", "cancelled", "queued"].includes(r.status));
+  const count = (v: string) => runs.filter((r) => r.review?.verdict === v).length;
+  if (failedCheck) {
+    out.push(
+      { build: "The task's environment could not be built, so nothing could be run.", oracle: "The task's own answer did not pass the task's own tests. That means the tests or the answer are wrong.", noop: "The tests gave a pass to an agent that did nothing at all. That means the tests are too weak." }[failedCheck.key],
+      "No models were run, because their results would mean nothing until this is fixed.",
+    );
+  } else if (!ran.length) {
+    out.push("The task's own answer passed and doing nothing failed, which is right. No model runs finished, so there is nothing more to say yet.");
+  } else {
+    out.push(`The task itself is sound: its own answer passed and doing nothing failed. Then ${ran.length} model runs tried it.`);
+    const words = ["The two small models, Luna and Haiku,", "The middle model, Sol,", "The strongest model, Opus,"];
+    for (const stage of report.ladder) {
+      if (stage.state === "locked" || !stage.valid) continue;
+      const verb = { met: "That is few enough", not_met: "That is too many", incomplete: "Some runs gave no score, so this step is not settled", running: "This step did not finish", locked: "" }[stage.state];
+      out.push(`${words[stage.stage - 1]} passed ${stage.passed} of ${stage.valid} runs. ${verb}${stage.state === "met" ? `, so the task counts as ${stage.unlocks}${stage.stage < 3 ? " or better" : ""}.` : stage.state === "not_met" ? (stage.stage === 1 ? ", so the task is too easy for Realm as it stands." : `, so the task does not reach ${stage.unlocks}.`) : "."}`);
+    }
+    const good = count("true_pass");
+    const fair = count("true_fail");
+    const unfair = count("false_pass") + count("false_fail");
+    const none = count("invalid");
+    out.push(
+      `Of the runs, ${plural(good, "was a real pass", "were real passes")} and ${plural(fair, "was a fair failure", "were fair failures")}, which is what a good task should produce.` +
+        (unfair ? ` ${plural(unfair, "run was", "runs were")} scored wrongly: the task, not the model, was at fault.` : "") +
+        (none ? ` ${plural(none, "run", "runs")} broke before scoring and ${none === 1 ? "does" : "do"} not count.` : ""),
+    );
+    if (!good && !none && !unfair) out.push("Nobody passed at all. Realm does not take a task that no model can pass.");
+  }
+  const majors = findings.filter((f) => f.severity === "blocker" || f.severity === "major").length;
+  const tier = TIER_NAME[report.tier];
+  out.push(
+    verdict === "ready"
+      ? `Overall: the task is ready and qualifies as ${tier}. Check each run's verdict yourself, write your Realm comments in your own words, then submit.`
+      : verdict === "broken"
+        ? "Overall: the task is broken. Fix the blockers listed above, upload the new zip and run it again."
+        : `Overall: the task is not ready yet. ${majors ? `There ${majors === 1 ? "is 1 important point" : `are ${majors} important points`} to fix above.` : "See the points above."} Fix them, upload the new zip and run it again.`,
+  );
+  return out.filter(Boolean).join(" ");
 }
 
 /** Applies fresh facts (after a verdict was changed by hand) while keeping what the analyst model wrote. */
@@ -248,7 +294,7 @@ export function rejudge(pkg: TaskPackage, checks: Check[], runs: Run[], stored: 
   const base = rulesReport(pkg, checks, runs);
   const kept = (stored?.findings ?? []).filter((f) => f.from === "analyst");
   if (!stored || stored.writtenBy === "rules") return base;
-  return finish({ ...base, findings: [...base.findings, ...kept], analysis: stored.analysis, easy: stored.easy, hard: stored.hard, writtenBy: stored.writtenBy }, checks, runs);
+  return finish({ ...base, findings: [...base.findings, ...kept], analysis: stored.analysis, usage: stored.usage, easy: stored.easy, hard: stored.hard, writtenBy: stored.writtenBy }, checks, runs);
 }
 
 const ANALYST_SYSTEM = `You do the failure pattern review of a benchmark task before its author submits it. The task was attempted by AI agents on a fixed ladder (4 GPT-6 Luna and 4 Claude Haiku runs, then 8 Sol, then 4 Opus) in its own container, and scored by its own tests. Each run has already been given a verdict: true_pass, false_pass, true_fail, false_fail, or invalid. Your job is to look ACROSS the runs for faults in the TASK, not in the agents.
@@ -327,6 +373,7 @@ export async function writeReport(pkg: TaskPackage, checks: Check[], runs: Run[]
         ...base,
         findings: [...base.findings, ...extra],
         analysis: obj.summary ? String(obj.summary).trim() : null,
+        usage: { model: analyst.model, ...session.usage },
         easy: strings(obj.easy, base.easy),
         hard: strings(obj.hard, base.hard),
         writtenBy: analyst.model,

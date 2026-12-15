@@ -60,6 +60,8 @@ function planRuns(evaluationId: string, lineup: LineupSlot[]): Run[] {
         commands: 0,
         inputTokens: 0,
         outputTokens: 0,
+        cachedTokens: 0,
+        reviewUsage: null,
         tests: [],
         debrief: null,
         error: null,
@@ -284,7 +286,9 @@ async function attempt(run: Run, slot: LineupSlot, pkg: TaskPackage, env: Enviro
   if (run.status === "cancelled") return;
   run.lastActivity = "Reviewing the trace";
   await saveRun(run);
-  run.review = await reviewRun(pkg, run, await getFullTranscript(run.id), settings.analyst, { shortened, demo: settings.runner === "mock", signal });
+  const reviewed = await reviewRun(pkg, run, await getFullTranscript(run.id), settings.analyst, { shortened, demo: settings.runner === "mock", signal });
+  run.review = reviewed.review;
+  run.reviewUsage = reviewed.usage;
   run.lastActivity = null;
   await saveRun(run);
 }
@@ -297,6 +301,8 @@ async function attemptOnce(run: Run, slot: LineupSlot, pkg: TaskPackage, env: En
   await saveRun(run);
   let sandbox;
   let capped = false;
+  // A second try adds to what the first one spent: both were paid for.
+  const before = { input: run.inputTokens, output: run.outputTokens, cached: run.cachedTokens };
   try {
     sandbox = await env.createSandbox("agent", { internet: pkg.meta.allowInternet });
     if (sandbox instanceof SimulatedSandbox) sandbox.outcome = mockOutcome(run.model);
@@ -308,6 +314,7 @@ async function attemptOnce(run: Run, slot: LineupSlot, pkg: TaskPackage, env: En
     const shortened = capped ? ` The task itself allows ${Math.round(pkg.meta.agentTimeoutSec / 60)} minutes.` : "";
     await emit("system", `${run.label} attempt ${run.attempt} started with ${run.model}. Time limit ${Math.round(seconds / 60)} minutes, ${settings.limits.maxTurns} turns.`);
 
+    const spent = () => ({ inputTokens: before.input + session.usage.input, outputTokens: before.output + session.usage.output, cachedTokens: before.cached + session.usage.cached });
     const result = await runAgent({
       session,
       sandbox,
@@ -318,11 +325,11 @@ async function attemptOnce(run: Run, slot: LineupSlot, pkg: TaskPackage, env: En
       signal,
       emit: (kind, text, exitCode) => emit(kind, text, exitCode ?? null),
       progress: async (patch) => {
-        Object.assign(run, patch, { inputTokens: session.usage.input, outputTokens: session.usage.output });
+        Object.assign(run, patch, spent());
         await saveRun(run);
       },
     });
-    Object.assign(run, { turns: result.turns, commands: result.commands, debrief: result.debrief, inputTokens: session.usage.input, outputTokens: session.usage.output });
+    Object.assign(run, { turns: result.turns, commands: result.commands, debrief: result.debrief }, spent());
 
     if (result.stop === "cancelled") {
       run.status = "cancelled";

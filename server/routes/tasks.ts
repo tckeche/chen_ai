@@ -6,6 +6,7 @@ import { config } from "../config.js";
 import { iso, j, one, q } from "../db.js";
 import { cancelEvaluation, setRunVerdict, setupProblems, startEvaluation } from "../engine/battery.js";
 import { LINEUP_TEXT } from "../engine/ladder.js";
+import { getSpend } from "../engine/spend.js";
 import { getSettings } from "../settings.js";
 import { getEvaluation, getTranscript, listEvaluations, runOwner } from "../engine/store.js";
 import { listFiles, readTaskZip, TaskPackageError } from "../task/package.js";
@@ -133,4 +134,9 @@ tasksRouter.put("/runs/:id/verdict", async (req, res) => {
   } catch (err) {
     res.status((err as any).status ?? 500).json({ error: (err as Error).message });
   }
+});
+
+/** Estimated spending per run. The admin sees every task, anyone else their own. */
+tasksRouter.get("/spend", async (req, res) => {
+  res.json({ spend: await getSpend(req.user!.role === "admin" ? null : req.user!.id) });
 });

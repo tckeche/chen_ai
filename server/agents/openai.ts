@@ -18,7 +18,7 @@ const BASH_TOOL: OpenAI.Responses.FunctionTool = {
 /** OpenAI models through the Responses API. The server keeps the conversation; we send only what is new. */
 export function openaiSession(opts: SessionOptions): ModelSession {
   const client = new OpenAI({ apiKey: opts.apiKey!, maxRetries: 4 });
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, output: 0, cached: 0 };
   let previous: string | undefined;
 
   return {
@@ -40,6 +40,7 @@ export function openaiSession(opts: SessionOptions): ModelSession {
       previous = response.id;
       usage.input += response.usage?.input_tokens ?? 0;
       usage.output += response.usage?.output_tokens ?? 0;
+      usage.cached += response.usage?.input_tokens_details?.cached_tokens ?? 0;
 
       const calls = response.output
         .filter((item): item is OpenAI.Responses.ResponseFunctionToolCall => item.type === "function_call")

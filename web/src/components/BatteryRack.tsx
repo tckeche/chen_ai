@@ -3,7 +3,6 @@ import { elapsedMs, fmtDuration } from "../format";
 import { useNow } from "../hooks/useNow";
 import { RUN_VERDICT_LOOK, isLiveRun, runLook, wasNotRun } from "../status";
 import { Glyph } from "./Glyph";
-import { StatusTag } from "./StatusTag";
 
 interface Group {
   slot: string;
@@ -40,7 +39,8 @@ function stripLine(run: Run, live: boolean): { text: string; kind: "tests" | "ac
 }
 
 function Strip({ run, evalStatus, now, selected, onSelect }: { run: Run; evalStatus: EvalStatus; now: number; selected: boolean; onSelect: () => void }) {
-  const look = runLook(run, evalStatus);
+  // The verdict, once there is one, is what matters: it says whether the result is good news.
+  const look = run.review ? RUN_VERDICT_LOOK[run.review.verdict] : runLook(run, evalStatus);
   const live = isLiveRun(run.status);
   const elapsed = elapsedMs(run.startedAt, run.finishedAt, live ? now : null);
   const line = stripLine(run, live);
@@ -51,14 +51,13 @@ function Strip({ run, evalStatus, now, selected, onSelect }: { run: Run; evalSta
         <span className="strip-no">
           {run.label} run {run.attempt}
         </span>
-        <span className={`lamp lamp-${run.status}`}>
+        <span className={`lamp ${run.review ? `lamp-v-${run.review.verdict}` : `lamp-${run.status}`}`}>
           <Glyph name={look.glyph} size={26} />
           <span className="lamp-word">{look.label}</span>
         </span>
-        {(run.review || run.tries > 1) && (
+        {run.tries > 1 && (
           <span className="strip-verdict">
-            {run.review && <StatusTag look={RUN_VERDICT_LOOK[run.review.verdict]} />}
-            {run.tries > 1 && <span className="strip-tries">second try</span>}
+            <span className="strip-tries">second try</span>
           </span>
         )}
         <span className="strip-foot">

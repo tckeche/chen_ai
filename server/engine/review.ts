@@ -1,4 +1,4 @@
-import type { Run, RunReview, RunVerdict, Settings, TranscriptEvent } from "../../shared/types.js";
+import type { Run, RunReview, RunVerdict, Settings, TokenUsage, TranscriptEvent } from "../../shared/types.js";
 import { createSession } from "../agents/index.js";
 import { parseJsonObject, sendWithRetry } from "../agents/loop.js";
 import type { TaskPackage } from "../task/package.js";
@@ -116,9 +116,10 @@ export async function reviewRun(
   events: TranscriptEvent[],
   analyst: Settings["analyst"],
   ctx: ReviewContext & { demo: boolean; signal: AbortSignal },
-): Promise<RunReview> {
+): Promise<{ review: RunReview; usage: TokenUsage | null }> {
   const base = rulesReview(pkg, run, ctx);
-  if (base.verdict === "invalid" || ctx.demo || analyst.provider === "mock" || !analyst.model) return base;
+  if (base.verdict === "invalid" || ctx.demo || analyst.provider === "mock" || !analyst.model) return { review: base, usage: null };
+  let usage: TokenUsage | null = null;
   try {
     const tests = pkg.files
       .filter((f) => f.path.startsWith("tests/") && /\.(py|sh|json|toml|txt|md)$/.test(f.path) && f.data.length < 200_000)
@@ -136,15 +137,16 @@ export async function reviewRun(
       .filter(Boolean)
       .join("\n\n");
     const reply = await sendWithRetry({ session, signal: ctx.signal, emit: async () => undefined }, { text }, [10, 30]);
+    usage = { model: analyst.model, ...session.usage };
     const obj = parseJsonObject(reply.text);
-    if (!obj || !VERDICTS.includes(obj.verdict as RunVerdict)) return base;
+    if (!obj || !VERDICTS.includes(obj.verdict as RunVerdict)) return { review: base, usage };
     // The verifier's score is a fact. A model cannot call a rejected run a pass, or the reverse.
     const passed = run.status === "passed";
     const verdict = obj.verdict as RunVerdict;
-    if (passed !== verdict.endsWith("pass")) return base;
+    if (passed !== verdict.endsWith("pass")) return { review: base, usage };
     if (base.verdict === "false_fail" && verdict === "true_fail") base.flags.push(`Before the trace was read, this looked unfair: ${base.why}`);
     const flags = [...base.flags, ...(Array.isArray(obj.flags) ? obj.flags.map((f: unknown) => String(f).trim()).filter(Boolean) : [])];
-    return {
+    const review: RunReview = {
       verdict,
       why: cut(String(obj.why ?? "").trim(), 700) || base.why,
       evidence: obj.evidence ? cut(String(obj.evidence).trim(), 700) : base.evidence,
@@ -152,7 +154,8 @@ export async function reviewRun(
       by: analyst.model,
       suggested: null,
     };
+    return { review, usage };
   } catch {
-    return base;
+    return { review: base, usage };
   }
 }

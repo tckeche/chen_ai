@@ -5,7 +5,7 @@ import type { ModelSession, SendInput, SessionOptions, Turn } from "./types.js";
 export function anthropicSession(opts: SessionOptions): ModelSession {
   const client = new Anthropic({ apiKey: opts.apiKey!, maxRetries: 4 });
   const messages: Anthropic.MessageParam[] = [];
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, output: 0, cached: 0 };
 
   return {
     usage,
@@ -32,6 +32,7 @@ export function anthropicSession(opts: SessionOptions): ModelSession {
       usage.input +=
         message.usage.input_tokens + (message.usage.cache_creation_input_tokens ?? 0) + (message.usage.cache_read_input_tokens ?? 0);
       usage.output += message.usage.output_tokens;
+      usage.cached += message.usage.cache_read_input_tokens ?? 0;
       // The whole content goes back, thinking blocks included, or the next request is rejected.
       messages.push(outgoing[outgoing.length - 1], { role: "assistant", content: message.content });
 

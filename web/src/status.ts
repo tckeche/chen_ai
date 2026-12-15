@@ -15,7 +15,7 @@ import type {
 import type { GlyphName } from "./components/Glyph";
 
 /** Tone drives colour. Every tone is always shown with a glyph and a word too. */
-type Tone = "go" | "nogo" | "warn" | "live" | "idle";
+type Tone = "go" | "nogo" | "warn" | "live" | "idle" | "prime";
 
 export interface StatusLook {
   label: string;
@@ -64,14 +64,15 @@ export const SEVERITY_LOOK: Record<Severity, StatusLook> = {
 };
 
 /**
- * Realm's four verdicts on one run. A false verdict is a problem with the task, so it stands out.
- * A True Fail is only a model that could not do it, so it stays quiet.
+ * Realm's four verdicts on one run, in the colours the owner asked for. A good thing is always
+ * green: a True Fail is a fair failure, which is what a hard task is meant to produce. A True Pass
+ * is purple. A False Pass or False Fail is a fault in the task, so it is red.
  */
 export const RUN_VERDICT_LOOK: Record<RunVerdict, StatusLook> = {
-  true_pass: { label: "True Pass", tone: "go", glyph: "check" },
-  false_pass: { label: "False Pass", tone: "warn", glyph: "bang" },
-  true_fail: { label: "True Fail", tone: "idle", glyph: "cross" },
-  false_fail: { label: "False Fail", tone: "warn", glyph: "bang" },
+  true_pass: { label: "True Pass", tone: "prime", glyph: "check" },
+  false_pass: { label: "False Pass", tone: "nogo", glyph: "bang" },
+  true_fail: { label: "True Fail", tone: "go", glyph: "check" },
+  false_fail: { label: "False Fail", tone: "nogo", glyph: "bang" },
   invalid: { label: "Does not count", tone: "idle", glyph: "dash" },
 };
 

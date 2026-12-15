@@ -169,6 +169,13 @@ export interface Debrief {
   confidence: number | null;
 }
 
+export interface TokenUsage {
+  model: string;
+  input: number; // includes cached
+  cached: number;
+  output: number;
+}
+
 /** Realm's four verdicts, plus "invalid" for a run that gave no usable score. */
 export type RunVerdict = "true_pass" | "false_pass" | "true_fail" | "false_fail" | "invalid";
 
@@ -203,8 +210,12 @@ export interface Run {
   finishedAt: string | null;
   turns: number;
   commands: number;
+  /** Tokens the agent used, over every try. inputTokens includes cachedTokens. */
   inputTokens: number;
   outputTokens: number;
+  cachedTokens: number;
+  /** Tokens the trace review of this run used, or null when no model read it. */
+  reviewUsage: TokenUsage | null;
   tests: TestResult[];
   debrief: Debrief | null;
   error: string | null;
@@ -253,6 +264,10 @@ export interface Report {
   ladder: StageResult[];
   /** Runs judged a True Pass. Realm needs at least one. */
   genuinePasses: number;
+  /** What happened overall, in very simple words. Shown after the findings. */
+  plain: string;
+  /** Tokens the analyst model used to write its part of the report. */
+  usage: TokenUsage | null;
   /** The counts in one line. */
   summary: string;
   /** The analyst model's reading of the failure pattern across runs, or null when no model wrote one. */
@@ -292,6 +307,57 @@ export interface SetupStatus {
   demo: boolean;
   attempts: number; // the most a full ladder can use
   lineup: string; // "4 Luna and 4 Haiku, then 8 Sol, then 4 Opus"
+}
+
+/** US dollars per million tokens. */
+export interface ModelPrice {
+  model: string;
+  input: number;
+  cached: number;
+  output: number;
+}
+
+/** What one run cost. Every figure is an estimate from token counts and list prices. */
+export interface RunSpend {
+  id: string;
+  label: string;
+  attempt: number;
+  stage: number;
+  model: string;
+  status: RunStatus;
+  inputTokens: number;
+  outputTokens: number;
+  /** The agent's own tokens. Null when the model has no known price. */
+  modelUsd: number | null;
+  /** The trace review of this run. */
+  reviewUsd: number | null;
+  /** Cloud sandbox time. 0 when the runs were not on E2B. */
+  sandboxUsd: number;
+  totalUsd: number;
+}
+
+export interface EvaluationSpend {
+  id: string;
+  taskId: string;
+  taskName: string;
+  uploadedBy: string;
+  createdAt: string;
+  status: EvalStatus;
+  runner: RunnerKind;
+  /** Sanity checks and report writing, which belong to no single run. */
+  otherUsd: number;
+  totalUsd: number;
+  runs: RunSpend[];
+}
+
+export interface Spend {
+  totalUsd: number;
+  last30DaysUsd: number;
+  todayUsd: number;
+  evaluations: EvaluationSpend[];
+  prices: ModelPrice[];
+  /** Model ids that were used but have no known price, so their tokens are not in the totals. */
+  unpriced: string[];
 }
 
 export interface ApiError {

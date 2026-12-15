@@ -144,6 +144,17 @@ function EvaluationView({ id }: { id: string }) {
         </section>
       )}
 
+      {!live && report?.plain && (
+        <section className="block" aria-labelledby="plain-title">
+          <div className="section-head">
+            <h2 id="plain-title" className="h2">
+              In simple words
+            </h2>
+          </div>
+          <p className="plain">{report.plain}</p>
+        </section>
+      )}
+
       {/* A failed sanity check is the whole story, so it comes before the runs it prevented. */}
       {checkFailed && checks}
 

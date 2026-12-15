@@ -52,6 +52,15 @@ export function fmtReward(reward: number | null): string {
   return Number.isInteger(reward) ? String(reward) : reward.toFixed(2);
 }
 
+/** Dollars. Small amounts keep more digits so a cheap run does not read as free. */
+export function fmtUsd(usd: number | null): string {
+  if (usd === null) return "no price";
+  if (usd === 0) return "$0.00";
+  if (usd < 0.01) return `$${usd.toFixed(4)}`;
+  if (usd < 1) return `$${usd.toFixed(3)}`;
+  return `$${usd.toFixed(2)}`;
+}
+
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }

@@ -80,6 +80,10 @@ try {
   const changed = (await call("PUT", `/runs/${firstPass.id}/verdict`, { verdict: "false_pass", note: "Demo: pretend the tests were too weak." })).evaluation;
   console.log(`After marking ${firstPass.label} ${firstPass.attempt} a False Pass: ${changed.report.verdict}. ${changed.report.headline}`);
 
+  console.log(`\nIn simple words: ${report.plain}`);
+  const { spend } = await call("GET", "/spend");
+  console.log(`Spending page: ${spend.evaluations.length} task run, ${spend.evaluations[0].runs.length} runs priced, total $${spend.totalUsd.toFixed(4)}.`);
+
   const passed = evaluation.runs.filter((r: any) => r.status === "passed").length;
   const expected =
     evaluation.status === "done" &&
@@ -88,7 +92,8 @@ try {
     report.verdict === "ready" &&
     report.genuinePasses === 9 &&
     evaluation.checks.every((c: any) => c.status === "passed") &&
-    changed.report.verdict === "needs_work";
+    changed.report.verdict === "needs_work" &&
+    spend.evaluations[0].runs.length === 20;
   console.log(expected ? "\nEND TO END OK: 9 of 20 passed and the task qualifies as Hard, as the scripted agents should." : "\nEND TO END FAILED: unexpected result.");
   process.exitCode = expected ? 0 : 1;
 } catch (err) {

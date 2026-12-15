@@ -21,7 +21,8 @@ export interface SendInput {
 /** One conversation with one model. The loop in loop.ts is the same for every provider. */
 export interface ModelSession {
   send(input: SendInput): Promise<Turn>;
-  usage: { input: number; output: number };
+  /** Token counts so far. `input` includes `cached`, the part re-read from the provider's cache at a lower price. */
+  usage: { input: number; output: number; cached: number };
 }
 
 export interface SessionOptions {

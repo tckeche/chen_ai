@@ -35,4 +35,5 @@ Every type named below is defined in `shared/types.ts`. Errors are `{ "error": "
 | POST | `/api/evaluations/:id/cancel` | | `{ ok: true }` |
 | GET | `/api/runs/:id/transcript?after=<seq>` | | `{ events: TranscriptEvent[] }` events with `seq` greater than `after` |
 | PUT | `/api/runs/:id/verdict` | `{ verdict, note? }` | `{ evaluation }`. Sets the author's own verdict (`true_pass`, `false_pass`, `true_fail`, `false_fail`, `invalid`) and reworks the ladder and report. 409 while the runs are live, 400 when the verdict contradicts the score |
+| GET | `/api/spend` | | `{ spend: Spend }` estimated cost of every run (model tokens, trace review, sandbox time), newest first. Admin sees all tasks, others their own |
 | GET | `/api/health` | | `{ ok: true }` |
