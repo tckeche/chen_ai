@@ -2,18 +2,17 @@ import { useState } from "react";
 import type { Check } from "@shared/types";
 import { fmtDuration } from "../format";
 import { CHECK_LOOK } from "../status";
+import type { StatusLook } from "../status";
 import { Glyph } from "./Glyph";
 import { StatusTag } from "./StatusTag";
 
-const EXPECTS: Record<Check["key"], string> = {
-  build: "The environment must build.",
-  oracle: "The solution must score 1.",
-  noop: "Doing nothing must score 0.",
-};
+const NOT_RUN: StatusLook = { label: "Not run", tone: "idle", glyph: "dash" };
 
-function CheckCard({ check }: { check: Check }) {
+function CheckCard({ check, live }: { check: Check; live: boolean }) {
   const [open, setOpen] = useState(false);
-  const look = CHECK_LOOK[check.status];
+  // Once the battery is over, a check that never got a result was simply not run.
+  const unfinished = check.status === "pending" || check.status === "running" || (check.status === "skipped" && !check.detail);
+  const look = !live && unfinished ? NOT_RUN : CHECK_LOOK[check.status];
   const logId = `check-log-${check.key}`;
   return (
     <li className={`check tone-edge-${look.tone}`}>
@@ -21,7 +20,6 @@ function CheckCard({ check }: { check: Check }) {
         <h3 className="check-name">{check.label}</h3>
         <StatusTag look={look} />
       </div>
-      <p className="check-expects">{EXPECTS[check.key]}</p>
       {check.detail && <p className="check-detail">{check.detail}</p>}
       <div className="check-foot">
         {check.durationMs !== null && <span className="datum">{fmtDuration(check.durationMs)}</span>}
@@ -41,13 +39,13 @@ function CheckCard({ check }: { check: Check }) {
 }
 
 /** One quiet line when everything passed. The full cards when something needs a look. */
-export function ChecksPanel({ checks }: { checks: Check[] }) {
+export function ChecksPanel({ checks, live }: { checks: Check[]; live: boolean }) {
   const allPassed = checks.length > 0 && checks.every((check) => check.status === "passed");
   const [open, setOpen] = useState(false);
   const cards = (
     <ul id="check-cards" className="checks">
       {checks.map((check) => (
-        <CheckCard key={check.key} check={check} />
+        <CheckCard key={check.key} check={check} live={live} />
       ))}
     </ul>
   );

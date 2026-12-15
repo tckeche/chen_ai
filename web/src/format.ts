@@ -48,19 +48,31 @@ export function fmtMemory(mb: number | null): string {
 }
 
 export function fmtReward(reward: number | null): string {
-  if (reward === null) return "none";
+  if (reward === null) return "None";
   return Number.isInteger(reward) ? String(reward) : reward.toFixed(2);
+}
+
+/** Dollars. Small amounts keep more digits so a cheap run does not read as free. */
+export function fmtUsd(usd: number | null): string {
+  if (usd === null) return "no price";
+  if (usd === 0) return "$0.00";
+  if (usd < 0.01) return `$${usd.toFixed(4)}`;
+  if (usd < 1) return `$${usd.toFixed(3)}`;
+  return `$${usd.toFixed(2)}`;
 }
 
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** Elapsed time of something that may still be going. */
-export function elapsedMs(startedAt: string | null, finishedAt: string | null, now: number): number | null {
+/**
+ * How long something took. Pass `now` only while it is still going.
+ * Something that stopped without an end time has no known duration, so this returns null.
+ */
+export function elapsedMs(startedAt: string | null, finishedAt: string | null, now: number | null): number | null {
   if (!startedAt) return null;
   const start = new Date(startedAt).getTime();
   const end = finishedAt ? new Date(finishedAt).getTime() : now;
-  if (Number.isNaN(start) || Number.isNaN(end)) return null;
+  if (end === null || Number.isNaN(start) || Number.isNaN(end)) return null;
   return Math.max(0, end - start);
 }

@@ -2,7 +2,9 @@ import type { Check, Evaluation, EvaluationSummary, Report, Run, RunnerKind, Tra
 import { iso, j, one, q } from "../db.js";
 
 const PASSED = new Set(["passed"]);
-const FINISHED = new Set(["passed", "failed", "error", "timeout", "cancelled"]);
+/** Attempts that actually ran to an end. A cancelled or skipped attempt is over, but it did not finish. */
+const FINISHED = new Set(["passed", "failed", "error", "timeout"]);
+const OVER = new Set([...FINISHED, "cancelled", "skipped"]);
 
 function summarise(row: any, runs: Run[]): EvaluationSummary {
   return {
@@ -14,8 +16,10 @@ function summarise(row: any, runs: Run[]): EvaluationSummary {
     finishedAt: iso(row.finished_at),
     passed: runs.filter((r) => PASSED.has(r.status)).length,
     finished: runs.filter((r) => FINISHED.has(r.status)).length,
-    total: runs.length,
+    // A ladder stage that stayed locked was never going to run, so it is not part of the total.
+    total: runs.filter((r) => r.status !== "skipped").length,
     verdict: (row.report as Report | null)?.verdict ?? null,
+    tier: (row.report as Report | null)?.tier ?? null,
   };
 }
 
@@ -67,6 +71,21 @@ export async function getTranscript(runId: string, after: number): Promise<Trans
   return rows.map((r) => ({ seq: r.seq, at: iso(r.at)!, kind: r.kind, text: r.text, exitCode: r.exit_code }));
 }
 
+/** The whole trace of one run, for the review. */
+export async function getFullTranscript(runId: string): Promise<TranscriptEvent[]> {
+  const all: TranscriptEvent[] = [];
+  for (;;) {
+    const page = await getTranscript(runId, all.length ? all[all.length - 1].seq : 0);
+    all.push(...page);
+    if (page.length < 2000) return all;
+  }
+}
+
+export async function getRun(runId: string): Promise<Run | null> {
+  const row = await one<{ data: Run }>("select data from runs where id = $1", [runId]);
+  return row?.data ?? null;
+}
+
 export async function getEvaluation(id: string): Promise<(Evaluation & { ownerId: string }) | null> {
   const row = await one(
     "select e.*, t.name as task_name, t.owner_id from evaluations e join tasks t on t.id = e.task_id where e.id = $1",
@@ -104,9 +123,11 @@ export async function failInterrupted(): Promise<void> {
   const stuck = await q<{ id: string }>("select id from evaluations where status in ('queued', 'running')");
   for (const { id } of stuck) {
     for (const run of await runsOf(id)) {
-      if (FINISHED.has(run.status)) continue;
+      if (OVER.has(run.status)) continue;
       await saveRun({ ...run, status: "cancelled", error: "The server restarted during this battery.", lastActivity: null });
     }
-    await patchEvaluation(id, { status: "failed", phase: "done", error: "The server restarted during this battery. Run it again.", finished: true });
+    const row = await one<{ checks: Check[] }>("select checks from evaluations where id = $1", [id]);
+    const checks = (row?.checks ?? []).map((c) => (c.status === "pending" || c.status === "running" ? { ...c, status: "skipped" as const } : c));
+    await patchEvaluation(id, { status: "failed", phase: "done", checks, error: "The server restarted during this battery. Run it again.", finished: true });
   }
 }

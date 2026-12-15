@@ -20,6 +20,8 @@ export interface TaskPackage {
   artifacts: string[];
   /** A prebuilt image named in task.toml, used when there is no Dockerfile. */
   dockerImage: string | null;
+  /** Report keys and file names the tests read but instruction.md never mentions. */
+  unstated: string[];
 }
 
 const MAX_ENTRIES = 20_000;
@@ -102,21 +104,35 @@ export function readTaskZip(zip: Buffer, fallbackName: string): TaskPackage {
   const dockerfile = get("environment/Dockerfile");
   const workdirMatches = dockerfile ? [...dockerfile.matchAll(/^\s*WORKDIR\s+(\S+)/gim)] : [];
   const workdir = workdirMatches.length ? workdirMatches[workdirMatches.length - 1][1] : "/app";
-  const internet = first(env.allow_internet, env.network_access, env.internet, toml.allow_internet);
-  const separateVerifier =
-    String(first(verifier.environment_mode, toml.environment_mode) ?? "").toLowerCase() === "separate" &&
-    has("tests/Dockerfile");
+  const legacyInternet = first(env.allow_internet, env.network_access, env.internet, toml.allow_internet);
+  // Realm's current setting is network_mode = "allowlist" with the permitted hosts listed. An empty
+  // list means no network. Containers here cannot filter by host, so a non-empty list opens the network.
+  const networkMode = String(first(env.network_mode, agent.network_mode, toml.network_mode) ?? "").toLowerCase();
+  const allowlist = [env.allowlist, env.allowed_hosts, env.network_allowlist, env.allowed_domains, toml.allowlist, toml.allowed_hosts].find(Array.isArray) as unknown[] | undefined;
+  const internet =
+    networkMode === "allowlist"
+      ? (allowlist ?? []).length > 0
+      : networkMode === "public"
+        ? true
+        : networkMode === "none" || networkMode === "offline"
+          ? false
+          : legacyInternet === undefined
+            ? true
+            : legacyInternet === true || legacyInternet === "true";
+  const verifierMode = String(first(verifier.environment_mode, toml.environment_mode) ?? "").toLowerCase();
+  const separateVerifier = verifierMode === "separate" && has("tests/Dockerfile");
+  const artifactList = [toml.artifacts, verifier.artifacts, env.artifacts].find(Array.isArray) as unknown[] | undefined;
 
   const meta: TaskMeta = {
     name: String(first(toml.name, md.name, toml.task?.name, fallbackName)),
     category: (first(md.category, toml.category) as string) ?? null,
-    difficulty: (first(md.difficulty, toml.difficulty) as string) ?? null,
+    difficulty: first(md.difficulty, toml.difficulty) ? String(first(md.difficulty, toml.difficulty)).toLowerCase() : null,
     agentTimeoutSec: num(first(agent.timeout_sec, toml.max_agent_timeout_sec), 900),
     verifierTimeoutSec: num(first(verifier.timeout_sec, toml.max_test_timeout_sec), 600),
     buildTimeoutSec: num(env.build_timeout_sec, 1800),
     cpus: Number(first(env.cpus, env.cpu_count)) || null,
     memoryMb: toMb(first(env.memory_mb, env.memory)),
-    allowInternet: internet === undefined ? true : internet === true || internet === "true",
+    allowInternet: internet,
     workdir,
     hasSolution: has("solution/solve.sh"),
     separateVerifier,
@@ -140,14 +156,58 @@ export function readTaskZip(zip: Buffer, fallbackName: string): TaskPackage {
   if (dockerfile && /^\s*FROM\s+\S+:latest\b/im.test(dockerfile))
     add("minor", "Base image uses the latest tag", "The environment can change between builds.", "Pin the base image to a version or digest.");
   const words = instruction.split(/\s+/).filter(Boolean).length;
-  if (words > 0 && (words < 150 || words > 300))
+  if (words > 499)
+    add("major", `Instruction is ${words} words`, "Realm allows 499 words at most for a new task.", "Trim it without dropping a graded requirement.");
+  else if (words > 0 && (words < 150 || words > 300))
     add("minor", `Instruction is ${words} words`, "The house rule is 150 to 300 words, about 250.", words < 150 ? "Check every graded requirement is stated." : "Trim it without dropping a graded requirement.");
   if (/[–—]/.test(instruction))
     add("minor", "Instruction contains long dashes", "Em and en dashes read as machine written.", "Replace them with commas or full stops.");
+  // House rule: nothing is graded that the instruction does not say. Report keys and output file
+  // names are the cheapest part of that to check before any money is spent.
+  const testSource = files
+    .filter((f) => f.path.startsWith("tests/") && /\.(py|sh)$/.test(f.path) && f.data.length < 500_000)
+    .map((f) => f.data.toString("utf8"))
+    .join("\n");
+  const graded = new Set<string>();
+  for (const m of testSource.matchAll(/\[\s*["']([a-z][a-z0-9]*(?:_[a-z0-9]+)+)["']\s*\]|\.get\(\s*["']([a-z][a-z0-9]*(?:_[a-z0-9]+)+)["']/g)) graded.add(m[1] ?? m[2]);
+  for (const m of testSource.matchAll(/["'/]([A-Za-z0-9_-]+\.(?:json|step|stp|FCStd|stl|csv|txt|iges|igs|brep))["']/g)) graded.add(m[1]);
+  const unnamed = [...graded].filter((name) => !instruction.includes(name) && !/^(reward|ctrf|test_|conftest)/.test(name)).slice(0, 12);
+  if (instruction.trim() && unnamed.length)
+    add(
+      "major",
+      "The tests look for names the instruction never mentions",
+      `Found in tests/ but not in instruction.md: ${unnamed.join(", ")}.`,
+      "If an agent must produce these, name them exactly in the instruction. If they are internal to the tests, ignore this.",
+    );
+  // Realm rules that changed in November 2026.
+  const missing = [
+    verifierMode !== "separate" ? 'environment_mode = "separate" under [verifier]' : null,
+    !has("tests/Dockerfile") ? "tests/Dockerfile" : null,
+    !artifactList?.length ? "a top-level artifacts list naming the outputs the tests read" : null,
+  ].filter(Boolean);
+  if (missing.length)
+    add(
+      "major",
+      "The task does not use a separate verifier",
+      `Realm requires it for new tasks. Missing: ${missing.join("; ")}.`,
+      "Add them, put the test dependencies in tests/Dockerfile, and check the solution still scores 1. A task already submitted to Realm can keep its old setup.",
+    );
+  if (networkMode !== "allowlist")
+    add(
+      "minor",
+      legacyInternet !== undefined ? "task.toml uses the retired allow_internet setting" : networkMode === "public" ? "The task opens the whole internet" : "task.toml sets no network_mode",
+      'Realm asks for network_mode = "allowlist" with only the hosts the task needs. An empty list is right when nothing outside is needed.',
+      "Switch to the allowlist setting, then check the solution still scores 1.",
+    );
+  if (/ground rules|anti.?cheat|do not (cheat|tamper|look at the tests|read the tests|modify the tests)/i.test(instruction))
+    add("minor", "Instruction carries generic ground rules", "Realm asks for generic Ground Rules and anti-cheating text to be removed.", "Delete that part. Keep only what this task needs.");
+  const leaked = files.filter((f) => f.path.startsWith("environment/") && /(^|\/)(sources?|citations?|provenance|answers?|solution)[^/]*\.(md|txt|json|bib)$/i.test(f.path)).map((f) => f.path);
+  if (leaked.length)
+    add("major", "Source or answer notes sit inside environment/", `${leaked.slice(0, 5).join(", ")}. Anything under environment/ can end up where the agent reads it, and source notes can give the answer away.`, "Move them out of environment/ and record sources in Realm's Environment source field.");
   if (toml.task_id === "" || md.task_id === "")
     add("note", "task_id is still empty in task.toml", "Realm needs the id from the task URL before you submit.", "Fill it in after creating the task in Realm.");
 
-  const artifacts = [verifier.artifacts, toml.artifacts, env.artifacts].find(Array.isArray) as unknown[] | undefined;
+  const artifacts = artifactList;
   return {
     meta,
     instruction,
@@ -155,6 +215,7 @@ export function readTaskZip(zip: Buffer, fallbackName: string): TaskPackage {
     warnings,
     artifacts: (artifacts ?? []).map((a) => (typeof a === "string" ? a : (a as any)?.path)).filter(Boolean),
     dockerImage: env.docker_image ? String(env.docker_image) : null,
+    unstated: instruction.trim() ? unnamed : [],
   };
 }
 

@@ -5,7 +5,7 @@ import type { ModelSession, SendInput, SessionOptions, Turn } from "./types.js";
 export function anthropicSession(opts: SessionOptions): ModelSession {
   const client = new Anthropic({ apiKey: opts.apiKey!, maxRetries: 4 });
   const messages: Anthropic.MessageParam[] = [];
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, output: 0, cached: 0 };
 
   return {
     usage,
@@ -14,7 +14,7 @@ export function anthropicSession(opts: SessionOptions): ModelSession {
       // Every tool_use must be answered in the very next user message, before any text.
       for (const r of input.results ?? []) content.push({ type: "tool_result", tool_use_id: r.id, content: r.output || "(no output)" });
       if (input.text) content.push({ type: "text", text: input.text });
-      messages.push({ role: "user", content });
+      const outgoing: Anthropic.MessageParam[] = [...messages, { role: "user", content }];
 
       const message = await client.messages
         .stream({
@@ -25,15 +25,16 @@ export function anthropicSession(opts: SessionOptions): ModelSession {
           thinking: { type: "adaptive" },
           output_config: { effort: opts.effort },
           cache_control: { type: "ephemeral" }, // the growing transcript is re-read from cache each turn
-          messages,
+          messages: outgoing,
         })
         .finalMessage();
 
       usage.input +=
         message.usage.input_tokens + (message.usage.cache_creation_input_tokens ?? 0) + (message.usage.cache_read_input_tokens ?? 0);
       usage.output += message.usage.output_tokens;
+      usage.cached += message.usage.cache_read_input_tokens ?? 0;
       // The whole content goes back, thinking blocks included, or the next request is rejected.
-      messages.push({ role: "assistant", content: message.content });
+      messages.push(outgoing[outgoing.length - 1], { role: "assistant", content: message.content });
 
       const text = message.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("\n").trim();
       const calls = message.content

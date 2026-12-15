@@ -31,6 +31,9 @@
   --warn-bright: #f2b441;
   --idle: #5c6777;
   --idle-soft: #e6eaee;
+  /* A genuine pass. */
+  --prime: #5b2a9d;
+  --prime-soft: #ece3f8;
 
   --term-bg: #10161f;
   --term-ink: #d8dee8;
@@ -233,12 +236,17 @@ h1.h1-mono {
   --tone: var(--idle);
   --tone-soft: var(--idle-soft);
 }
+.tone-prime {
+  --tone: var(--prime);
+  --tone-soft: var(--prime-soft);
+}
 
 .tone-go,
 .tone-nogo,
 .tone-warn,
 .tone-live,
-.tone-idle {
+.tone-idle,
+.tone-prime {
   color: var(--tone);
 }
 

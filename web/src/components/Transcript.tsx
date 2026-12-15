@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { TranscriptEvent } from "@shared/types";
-import { api, errorMessage } from "../api";
+import { TRANSCRIPT_PAGE, api, errorMessage } from "../api";
 import { usePolling } from "../hooks/usePolling";
 import { Loading } from "./States";
 
@@ -55,14 +55,14 @@ function EventView({ event }: { event: TranscriptEvent }) {
     case "verifier":
       return (
         <div className="tr tr-verifier">
-          <span className="tr-who">Verifier</span>
+          <span className="tr-who">Tests</span>
           <LongText text={event.text} className="tr-out" />
         </div>
       );
     case "debrief":
       return (
         <div className="tr tr-assistant tr-debrief">
-          <span className="tr-who">Debrief</span>
+          <span className="tr-who">Agent's notes</span>
           <p>{event.text}</p>
         </div>
       );
@@ -94,30 +94,28 @@ export function Transcript({ runId, live }: Props) {
   const liveRef = useRef(live);
   liveRef.current = live;
 
-  useEffect(() => {
-    setEvents([]);
-    setLoaded(false);
-    setError(null);
-    lastSeq.current = 0;
-    atBottom.current = liveRef.current;
-  }, [runId]);
-
   // Restarting on a change of `live` gives one last fetch after the attempt ends.
   usePolling(
-    async () => {
+    async (alive) => {
       try {
-        const { events: fresh } = await api.getTranscript(runId, lastSeq.current);
-        const added = fresh.filter((event) => event.seq > lastSeq.current);
-        if (added.length > 0) {
-          lastSeq.current = added[added.length - 1].seq;
-          setEvents((current) => [...current, ...added]);
+        // The server sends one page at a time. Keep asking until a page comes back short,
+        // so a long attempt is shown whole and not cut at the first page.
+        for (;;) {
+          const { events: page } = await api.getTranscript(runId, lastSeq.current);
+          if (!alive()) return true;
+          const added = page.filter((event) => event.seq > lastSeq.current);
+          if (added.length > 0) {
+            lastSeq.current = added[added.length - 1].seq;
+            setEvents((current) => [...current, ...added]);
+          }
+          if (page.length < TRANSCRIPT_PAGE || added.length === 0) break;
         }
         setError(null);
       } catch (failure) {
+        if (!alive()) return true;
         setError(errorMessage(failure));
-      } finally {
-        setLoaded(true);
       }
+      setLoaded(true);
       return !liveRef.current;
     },
     2000,
@@ -145,7 +143,7 @@ export function Transcript({ runId, live }: Props) {
       >
         {!loaded && <Loading label="Loading transcript" />}
         {loaded && events.length === 0 && !error && (
-          <p className="tr tr-system">{live ? "Nothing yet. The agent is starting." : "This attempt has no transcript."}</p>
+          <p className="tr tr-system">{live ? "Nothing yet. The agent is starting." : "This run has no transcript."}</p>
         )}
         {events.map((event) => (
           <EventView key={event.seq} event={event} />
@@ -156,7 +154,7 @@ export function Transcript({ runId, live }: Props) {
           </p>
         )}
       </div>
-      {error && <p className="field-error">{error}</p>}
+      {error && <p className="field-error">The transcript could not be loaded. {error}</p>}
     </div>
   );
 }

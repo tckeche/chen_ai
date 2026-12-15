@@ -26,12 +26,11 @@ describe("default settings setup", () => {
     await seedDefaultSettings();
     const first = await getSettings();
     expect(first.runner).toBe("e2b");
-    expect(first.lineup.map(({ slot, count }) => [slot, count])).toEqual([
-      ["haiku", 2],
-      ["luna", 2],
-      ["sol", 2],
-      ["opus", 1],
-      ["astra", 1],
+    expect(first.lineup.map(({ slot, count, stage }) => [slot, count, stage])).toEqual([
+      ["luna", 4, 1],
+      ["haiku", 4, 1],
+      ["sol", 8, 2],
+      ["opus", 4, 3],
     ]);
     expect(first.analyst).toEqual({ provider: "openai", model: "gpt-6-sol" });
     expect(first.limits).toEqual({ maxTurns: 150, concurrency: 4, maxAgentMinutes: 60 });
@@ -42,8 +41,8 @@ describe("default settings setup", () => {
     });
     expect((await q<{ key: string }>("select key from settings order by key")).map(({ key }) => key)).toEqual([
       "analyst",
+      "ladder",
       "limits",
-      "lineup",
       "runner",
     ]);
 

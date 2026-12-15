@@ -73,7 +73,9 @@ class DockerSandbox implements Sandbox {
 
   async exec(command: string, opts: { timeoutSec: number; cwd?: string }): Promise<ExecResult> {
     const sec = Math.max(1, Math.ceil(opts.timeoutSec));
-    const inner = [this.shell, this.shell === "bash" ? "-lc" : "-c", command];
+    // Not a login shell: `bash -l` re-reads /etc/profile, which resets PATH and hides tools the
+    // Dockerfile put there (conda, FreeCAD).
+    const inner = [this.shell, "-c", command];
     // `timeout` inside the container stops the process itself; the outer timer is the backstop.
     const wrapped = this.hasTimeout ? ["timeout", "-k", "5", String(sec), ...inner] : inner;
     const args = ["exec", ...(opts.cwd ? ["-w", opts.cwd] : []), this.name, ...wrapped];

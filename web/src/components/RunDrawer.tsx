@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import type { Run, TestResult } from "@shared/types";
+import type { EvalStatus, Evaluation, Run, TestResult } from "@shared/types";
 import { elapsedMs, fmtCount, fmtDuration, fmtReward, plural } from "../format";
 import { useNow } from "../hooks/useNow";
-import { RUN_LOOK, TEST_LOOK, isLiveRun, isOpenRun } from "../status";
+import { TEST_LOOK, isLiveEval, isLiveRun, isOpenRun, runLook, wasNotRun } from "../status";
 import { Glyph } from "./Glyph";
 import { StatusTag } from "./StatusTag";
 import { Transcript } from "./Transcript";
+import { VerdictBlock } from "./VerdictBlock";
 
 function TestRows({ tests }: { tests: TestResult[] }) {
   return (
@@ -40,15 +41,21 @@ function WordList({ title, items }: { title: string; items: string[] }) {
 
 interface Props {
   run: Run;
+  evalStatus: EvalStatus;
   onClose: () => void;
+  /** Called with the refreshed evaluation after the verdict is changed. */
+  onEvaluation: (evaluation: Evaluation) => void;
 }
 
-/** Everything about one attempt: the numbers, what the agent said, the tests and the transcript. */
-export function RunDrawer({ run, onClose }: Props) {
-  const look = RUN_LOOK[run.status];
+/** Everything about one run: the verdict, the numbers, what the agent said, the tests and the transcript. */
+export function RunDrawer({ run, evalStatus, onClose, onEvaluation }: Props) {
+  const look = runLook(run, evalStatus);
+  const notRun = wasNotRun(run, evalStatus);
+  const open = isOpenRun(run.status);
+  const debrief = run.debrief;
   const live = isLiveRun(run.status);
   const now = useNow(live);
-  const elapsed = elapsedMs(run.startedAt, run.finishedAt, now);
+  const elapsed = elapsedMs(run.startedAt, run.finishedAt, live ? now : null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const passedTests = run.tests.filter((t) => t.status === "passed");
@@ -65,7 +72,7 @@ export function RunDrawer({ run, onClose }: Props) {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
       if (event.key === "Tab" && panelRef.current) {
-        const focusable = panelRef.current.querySelectorAll<HTMLElement>('button, [href], input, [tabindex]:not([tabindex="-1"])');
+        const focusable = panelRef.current.querySelectorAll<HTMLElement>('button:not(:disabled), [href], input:not(:disabled), summary, [tabindex]:not([tabindex="-1"])');
         if (focusable.length === 0) return;
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
@@ -95,7 +102,7 @@ export function RunDrawer({ run, onClose }: Props) {
       <aside ref={panelRef} className="drawer" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
         <header className="drawer-head">
           <h2 id="drawer-title" className="drawer-title">
-            {run.label} attempt {run.attempt}
+            {run.label} run {run.attempt}
           </h2>
           <button ref={closeRef} type="button" className="btn btn-small drawer-close" onClick={onClose}>
             <Glyph name="close" size={13} />
@@ -107,13 +114,20 @@ export function RunDrawer({ run, onClose }: Props) {
           <div className="drawer-status">
             <StatusTag look={look} solid />
             <span className="drawer-model">{run.model}</span>
+            {run.tries > 1 && <span className="drawer-tries">Second try. The first one broke and was replaced.</span>}
           </div>
           {live && run.lastActivity && <p className="drawer-activity">{run.lastActivity}</p>}
 
+          {notRun ? (
+            <p className="muted">{run.error || "This run was not started."}</p>
+          ) : (
+            <>
+          <VerdictBlock run={run} evalLive={isLiveEval(evalStatus)} onEvaluation={onEvaluation} />
+
           <dl className="readout">
             <div>
-              <dt>Reward</dt>
-              <dd>{run.reward === null ? "None yet" : fmtReward(run.reward)}</dd>
+              <dt>Score</dt>
+              <dd>{run.reward === null && open ? "None yet" : fmtReward(run.reward)}</dd>
             </div>
             <div>
               <dt>Turns</dt>
@@ -129,13 +143,13 @@ export function RunDrawer({ run, onClose }: Props) {
             </div>
             <div>
               <dt>Time</dt>
-              <dd>{elapsed === null ? "Not started" : fmtDuration(elapsed)}</dd>
+              <dd>{elapsed === null ? (run.startedAt ? "Unknown" : "Not started") : fmtDuration(elapsed)}</dd>
             </div>
           </dl>
 
           {run.error && (
-            <div className="note note-error">
-              <Glyph name="bang" />
+            <div className={run.status === "error" ? "note note-error" : "note"}>
+              <Glyph name={look.glyph} />
               <p>{run.error}</p>
             </div>
           )}
@@ -144,17 +158,17 @@ export function RunDrawer({ run, onClose }: Props) {
             <h3 id="drawer-debrief" className="section-title">
               What it did
             </h3>
-            {run.debrief ? (
+            {debrief ? (
               <>
-                <p className="debrief-summary">{run.debrief.summary}</p>
+                {debrief.summary && <p className="debrief-summary">{debrief.summary}</p>}
                 <div className="debrief-grid">
-                  <WordList title="Easy" items={run.debrief.easy} />
-                  <WordList title="Hard" items={run.debrief.hard} />
-                  <WordList title="Unclear" items={run.debrief.unclear} />
+                  <WordList title="Easy" items={debrief.easy ?? []} />
+                  <WordList title="Hard" items={debrief.hard ?? []} />
+                  <WordList title="Unclear" items={debrief.unclear ?? []} />
                 </div>
               </>
             ) : (
-              <p className="muted">{isOpenRun(run.status) ? "The agent writes this after it stops." : "This attempt left no notes."}</p>
+              <p className="muted">{open ? "The agent writes this after it stops." : "This run left no notes."}</p>
             )}
           </section>
 
@@ -168,7 +182,7 @@ export function RunDrawer({ run, onClose }: Props) {
               )}
             </h3>
             {run.tests.length === 0 ? (
-              <p className="muted">{isOpenRun(run.status) ? "The tests run after the agent stops." : "This attempt has no test results."}</p>
+              <p className="muted">{open ? "The tests run after the agent stops." : "This run has no test results."}</p>
             ) : (
               <>
                 {otherTests.length > 0 && <TestRows tests={otherTests} />}
@@ -191,6 +205,8 @@ export function RunDrawer({ run, onClose }: Props) {
               </button>
               {showTranscript && <Transcript key={run.id} runId={run.id} live={live} />}
             </section>
+          )}
+            </>
           )}
         </div>
       </aside>

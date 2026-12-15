@@ -25,6 +25,7 @@ Every type named below is defined in `shared/types.ts`. Errors are `{ "error": "
 ## Tasks (a user sees their own tasks, the admin sees all)
 | Method | Path | Body | Returns |
 |---|---|---|---|
+| GET | `/api/status` | | `{ status: SetupStatus }` whether a battery can run right now, and what is missing |
 | GET | `/api/tasks` | | `{ tasks: TaskSummary[] }` newest first |
 | POST | `/api/tasks` | multipart, field `file` (.zip, 200 MB max) | `{ task: TaskDetail }` (400 with a reason when the zip is not a task) |
 | GET | `/api/tasks/:id` | | `{ task: TaskDetail }` |
@@ -33,4 +34,6 @@ Every type named below is defined in `shared/types.ts`. Errors are `{ "error": "
 | GET | `/api/evaluations/:id` | | `{ evaluation: Evaluation }` poll every 2 s while `status` is `queued` or `running` |
 | POST | `/api/evaluations/:id/cancel` | | `{ ok: true }` |
 | GET | `/api/runs/:id/transcript?after=<seq>` | | `{ events: TranscriptEvent[] }` events with `seq` greater than `after` |
+| PUT | `/api/runs/:id/verdict` | `{ verdict, note? }` | `{ evaluation }`. Sets the author's own verdict (`true_pass`, `false_pass`, `true_fail`, `false_fail`, `invalid`) and reworks the ladder and report. 409 while the runs are live, 400 when the verdict contradicts the score |
+| GET | `/api/spend` | | `{ spend: Spend }` estimated cost of every run (model tokens, trace review, sandbox time), newest first. Admin sees all tasks, others their own |
 | GET | `/api/health` | | `{ ok: true }` |

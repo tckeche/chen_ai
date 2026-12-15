@@ -6,6 +6,7 @@ import { EvaluationPage } from "./pages/EvaluationPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NotFoundPage } from "./pages/NotFoundPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SpendingPage } from "./pages/SpendingPage";
 import { TaskPage } from "./pages/TaskPage";
 import { TasksPage } from "./pages/TasksPage";
 import { UsersPage } from "./pages/UsersPage";
@@ -39,6 +40,7 @@ export function App() {
           <Route path="/" element={<TasksPage />} />
           <Route path="/tasks/:id" element={<TaskPage />} />
           <Route path="/evaluations/:id" element={<EvaluationPage />} />
+          <Route path="/spending" element={<SpendingPage />} />
           <Route element={<RequireAdmin />}>
             <Route path="/admin/users" element={<UsersPage />} />
             <Route path="/admin/settings" element={<SettingsPage />} />

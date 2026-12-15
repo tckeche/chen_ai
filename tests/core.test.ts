@@ -47,6 +47,43 @@ describe("task zip reader", () => {
     expect(titles).toMatch(/solve\.sh is missing/);
     expect(titles).toMatch(/latest tag/);
   });
+  it("flags report keys and files the tests read but the instruction never names", async () => {
+    const { readTaskZip } = await import("../server/task/package.js");
+    const tests = 'r = json.load(open("/app/output/report.json"))\nassert r["base_volume_mm3"] > 0\nassert r.get("raise_mm") == 10\n';
+    const named = readTaskZip(zipOf({ ...GOOD, "instruction.md": "Write report.json with base_volume_mm3 and raise_mm. ".repeat(20), "tests/test_outputs.py": tests }), "x");
+    expect(named.warnings.map((w) => w.title).join()).not.toMatch(/never mentions/);
+    const unnamed = readTaskZip(zipOf({ ...GOOD, "instruction.md": "Write report.json with base_volume_mm3. ".repeat(30), "tests/test_outputs.py": tests }), "x");
+    const hit = unnamed.warnings.find((w) => /never mentions/.test(w.title))!;
+    expect(hit.severity).toBe("major");
+    expect(hit.detail).toContain("raise_mm");
+    expect(hit.detail).not.toContain("base_volume_mm3");
+  });
+});
+
+describe("current Realm packaging rules", () => {
+  it("accepts a task with a separate verifier and an allowlist", async () => {
+    const { readTaskZip } = await import("../server/task/package.js");
+    const pkg = readTaskZip(zipOf({ ...GOOD, "task.toml": 'artifacts = ["/srv/work/out"]\n[verifier]\nenvironment_mode = "separate"\n[environment]\nnetwork_mode = "allowlist"\nallowlist = []\n' }), "t");
+    expect(pkg.warnings.filter((w) => w.severity !== "minor" || !/words/.test(w.title))).toEqual([]);
+    expect(pkg.meta.allowInternet).toBe(false);
+    expect(pkg.meta.separateVerifier).toBe(true);
+  });
+
+  it("flags a missing separate verifier, the retired network setting and an over-long instruction", async () => {
+    const { readTaskZip } = await import("../server/task/package.js");
+    const pkg = readTaskZip(zipOf({ ...GOOD, "instruction.md": "word ".repeat(520), "task.toml": "[environment]\nallow_internet = true\n" }), "t");
+    const titles = pkg.warnings.map((w) => w.title);
+    expect(titles).toContain("The task does not use a separate verifier");
+    expect(titles).toContain("task.toml uses the retired allow_internet setting");
+    expect(titles).toContain("Instruction is 520 words");
+    expect(pkg.warnings.find((w) => w.title === "Instruction is 520 words")!.severity).toBe("major");
+  });
+
+  it("opens the network when the allowlist names a host", async () => {
+    const { readTaskZip } = await import("../server/task/package.js");
+    const pkg = readTaskZip(zipOf({ ...GOOD, "task.toml": '[environment]\nnetwork_mode = "allowlist"\nallowlist = ["pypi.org"]\n' }), "t");
+    expect(pkg.meta.allowInternet).toBe(true);
+  });
 });
 
 describe("secrets", () => {
@@ -89,37 +126,152 @@ describe("scoring helpers", () => {
   });
 });
 
-describe("rules report", () => {
-  const run = (label: string, attempt: number, status: string, failed: string[] = []) => ({
-    id: `${label}${attempt}`, evaluationId: "e", slot: label.toLowerCase(), label, attempt, provider: "mock", model: "m", status,
-    reward: status === "passed" ? 1 : 0, startedAt: null, finishedAt: null, turns: 1, commands: 1, inputTokens: 0, outputTokens: 0,
-    tests: ["t1", "t2"].map((name) => ({ name, status: failed.includes(name) ? "failed" : "passed", message: null })),
-    debrief: null, error: null, lastActivity: null,
-  });
+describe("rules report on the Realm ladder", () => {
+  const STAGE: Record<string, number> = { luna: 1, haiku: 1, sol: 2, opus: 3 };
+  /** One run. `how` is "pass", "fail", "error" (no score) or "skip" (stage stayed locked). */
+  const run = (label: string, attempt: number, how: string, failed: string[] = ["t2"]) => {
+    const status = { pass: "passed", fail: "failed", error: "error", skip: "skipped" }[how]!;
+    const scored = how === "pass" || how === "fail";
+    return {
+      id: `${label}${attempt}`, evaluationId: "e", stage: STAGE[label.toLowerCase()], slot: label.toLowerCase(), label, attempt, provider: "mock", model: "m", status,
+      reward: scored ? (how === "pass" ? 1 : 0) : null, startedAt: null, finishedAt: null, turns: 5, commands: 9, inputTokens: 0, outputTokens: 0,
+      tests: scored ? ["t1", "t2", "t3", "t4"].map((name) => ({ name, status: how === "fail" && failed.includes(name) ? "failed" : "passed", message: null })) : [],
+      debrief: null, error: how === "error" ? "The sandbox died." : null, tries: 1, lastActivity: null,
+      review: how === "skip" ? null : { verdict: how === "pass" ? "true_pass" : how === "fail" ? "true_fail" : "invalid", why: "w", evidence: null, flags: [], by: "m", suggested: null },
+    };
+  };
+  /** "pfff" for Luna means run 1 passed and runs 2 to 4 failed. */
+  const cohort = (label: string, marks: string) => [...marks].map((m, i) => run(label, i + 1, { p: "pass", f: "fail", e: "error", s: "skip" }[m]!));
+  const ladder = (luna: string, haiku: string, sol = "ssssssss", opus = "ssss") => [...cohort("Luna", luna), ...cohort("Haiku", haiku), ...cohort("Sol", sol), ...cohort("Opus", opus)] as any;
   const checks = (oracle: string) => [
     { key: "build", label: "Environment builds", status: "passed" },
-    { key: "oracle", label: "Reference solution scores 1", status: oracle, detail: "Scored 0. It should score 1." },
+    { key: "oracle", label: "Reference solution scores 1, twice", status: oracle, detail: "Scored 0. It should score 1." },
     { key: "noop", label: "Doing nothing scores 0", status: "passed" },
-  ];
-  const pkg = { warnings: [] } as any;
+  ] as any;
+  const pkg = { warnings: [], unstated: [], meta: { difficulty: null } } as any;
 
   it("calls a task broken when the oracle fails", async () => {
     const { rulesReport } = await import("../server/engine/analyst.js");
-    const report = rulesReport(pkg, checks("failed") as any, []);
+    const report = rulesReport(pkg, checks("failed"), []);
     expect(report.verdict).toBe("broken");
     expect(report.findings[0].severity).toBe("blocker");
   });
 
-  it("flags a test nobody passes and a task everyone passes", async () => {
+  it("qualifies the highest tier the stages confirm", async () => {
     const { rulesReport } = await import("../server/engine/analyst.js");
-    const stuck = rulesReport(pkg, checks("passed") as any, [run("Haiku", 1, "failed", ["t2"]), run("Opus", 1, "failed", ["t2"])] as any);
-    expect(stuck.verdict).toBe("needs_work");
-    expect(stuck.difficulty).toBe("unsolved");
-    expect(stuck.findings.map((f) => f.title)).toContain("Every attempt failed t2");
-    expect(stuck.testMatrix.find((t) => t.name === "t1")!.passRate).toBe(1);
+    const hard = rulesReport(pkg, checks("passed"), ladder("ppff", "pfff", "ppppffff", "ppff"));
+    expect([hard.tier, hard.verdict, hard.genuinePasses]).toEqual(["hard", "ready", 9]);
+    expect(hard.headline).toBe("Qualifies as Hard.");
+    expect(hard.plain).toMatch(/^The task itself is sound/);
+    expect(hard.plain).toMatch(/9 were real passes and 11 were fair failures/);
+    expect(hard.plain).toMatch(/the task is ready and qualifies as Hard/);
 
-    const easy = rulesReport(pkg, checks("passed") as any, [run("Haiku", 1, "passed"), run("Opus", 1, "passed")] as any);
-    expect(easy.difficulty).toBe("trivial");
-    expect(easy.findings[0].title).toMatch(/Every attempt passed/);
+    const medium = rulesReport(pkg, checks("passed"), ladder("ppff", "pfff", "pppppfff", "pppf"));
+    expect([medium.tier, medium.verdict]).toEqual(["medium", "ready"]);
+    expect(medium.ladder[2].state).toBe("not_met");
+
+    const easy = rulesReport(pkg, checks("passed"), ladder("pppf", "ppff", "ppppppff"));
+    expect([easy.tier, easy.verdict]).toEqual(["easy", "ready"]);
+  });
+
+  it("refuses stage 1 when one model passes every run, even inside the combined limit", async () => {
+    const { rulesReport } = await import("../server/engine/analyst.js");
+    const report = rulesReport(pkg, checks("passed"), ladder("pppp", "ffff"));
+    expect(report.ladder[0].state).toBe("not_met");
+    expect([report.tier, report.verdict]).toEqual(["none", "needs_work"]);
+    expect(report.headline).toBe("Too easy for Realm. Luna passed 4 of 4 in stage 1.");
+    expect(rulesReport(pkg, checks("passed"), ladder("pppf", "pppf")).headline).toBe("Too easy for Realm. 6 of 8 passed in stage 1.");
+  });
+
+  it("does not accept a task that no model passed", async () => {
+    const { rulesReport } = await import("../server/engine/analyst.js");
+    const report = rulesReport(pkg, checks("passed"), ladder("ffff", "ffff", "ffffffff", "ffff"));
+    expect(report.tier).toBe("hard"); // the counts qualify, the task still cannot be submitted
+    expect(report.verdict).toBe("needs_work");
+    expect(report.headline).toBe("No model passed. Realm needs at least one genuine pass.");
+    expect(report.findings.map((f) => f.title)).toContain("No model passed");
+  });
+
+  it("does not count a run with no score as a model failure", async () => {
+    const { rulesReport } = await import("../server/engine/analyst.js");
+    const report = rulesReport(pkg, checks("passed"), ladder("pffe", "pfff"));
+    expect(report.ladder[0]).toMatchObject({ state: "incomplete", valid: 7, passed: 2 });
+    expect([report.tier, report.verdict]).toEqual(["unknown", "needs_work"]);
+    expect(report.findings.find((f) => f.title === "1 run gave no usable score")!.severity).toBe("major");
+  });
+
+  it("will not call a task ready while a run is judged unfair, and follows a changed verdict", async () => {
+    const { rulesReport, rejudge } = await import("../server/engine/analyst.js");
+    const runs = ladder("ppff", "pfff", "pppppppp");
+    expect(rulesReport(pkg, checks("passed"), runs).verdict).toBe("ready");
+    runs[2].review.verdict = "false_fail";
+    const report = rejudge(pkg, checks("passed"), runs, null);
+    expect(report.verdict).toBe("needs_work");
+    expect(report.headline).toBe("1 run looks wrongly scored. Fix the task, then run the ladder again.");
+    expect(report.findings.map((f) => f.title)).toContain("1 failure looks unfair");
+  });
+
+  it("points at a single test behind most failures", async () => {
+    const { rulesReport } = await import("../server/engine/analyst.js");
+    const report = rulesReport(pkg, checks("passed"), ladder("ppff", "pfff", "ppppffff", "ppff"));
+    expect(report.findings.map((f) => f.title)).toContain("One test causes most failures: t2");
+    expect(report.testMatrix.find((t) => t.name === "t1")!.passRate).toBe(1);
+  });
+});
+
+describe("trace review rules", () => {
+  const base = { id: "r", label: "Luna", attempt: 1, status: "failed", reward: 0, commands: 12, turns: 6, debrief: null, error: null, tests: [{ name: "test_stroke", status: "failed", message: "KeyError: 'stroke_mm'" }] } as any;
+  const pkg = { unstated: ["stroke_mm"] } as any;
+
+  it("suspects an unfair failure when the failed test turns on a name the instruction never states", async () => {
+    const { rulesReview } = await import("../server/engine/review.js");
+    expect(rulesReview(pkg, base, { shortened: false }).verdict).toBe("false_fail");
+    expect(rulesReview({ unstated: [] } as any, base, { shortened: false }).verdict).toBe("true_fail");
+  });
+
+  it("throws out runs with no score and runs this app stopped early", async () => {
+    const { rulesReview } = await import("../server/engine/review.js");
+    expect(rulesReview(pkg, { ...base, status: "error", reward: null }, { shortened: false }).verdict).toBe("invalid");
+    expect(rulesReview(pkg, { ...base, status: "timeout" }, { shortened: true }).verdict).toBe("invalid");
+    expect(rulesReview({ unstated: [] } as any, { ...base, status: "timeout" }, { shortened: false }).verdict).toBe("true_fail");
+  });
+
+  it("flags a pass that took almost no work", async () => {
+    const { rulesReview } = await import("../server/engine/review.js");
+    const review = rulesReview(pkg, { ...base, status: "passed", reward: 1, commands: 1, tests: [] }, { shortened: false });
+    expect(review.verdict).toBe("true_pass");
+    expect(review.flags[0]).toMatch(/almost no work/);
+  });
+});
+
+describe("model retry", () => {
+  it("stops waiting and sends nothing more when cancelled during a retry wait", async () => {
+    const { sendWithRetry } = await import("../server/agents/loop.js");
+    const abort = new AbortController();
+    let sends = 0;
+    const session = {
+      send: async () => {
+        sends++;
+        setTimeout(() => abort.abort(), 20);
+        throw Object.assign(new Error("rate limited"), { status: 429 });
+      },
+    };
+    const started = Date.now();
+    await expect(sendWithRetry({ session, signal: abort.signal, emit: async () => undefined } as any, { text: "hi" }, [30])).rejects.toThrow("rate limited");
+    expect(sends).toBe(1);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+});
+
+describe("spending estimates", () => {
+  it("prices cached input lower and reports an unknown model as unpriced", async () => {
+    const { tokenCost, sandboxCost } = await import("../server/prices.js");
+    // 1M input of which 800k cached, 100k output on Sol: 0.2 x $2 + 0.8 x $0.20 + 0.1 x $10
+    expect(tokenCost("gpt-6-sol", 1_000_000, 800_000, 100_000)).toBeCloseTo(1.56, 6);
+    expect(tokenCost("gpt-6-sol-2026-09-22", 1_000_000, 0, 0)).toBeCloseTo(2, 6);
+    expect(tokenCost("some-new-model", 10, 0, 10)).toBeNull();
+    expect(tokenCost("mock-good", 5000, 0, 500)).toBe(0);
+    expect(sandboxCost("e2b", 3600, 2, 1024)).toBeCloseTo(0.117, 3);
+    expect(sandboxCost("docker", 3600, 2, 1024)).toBe(0);
   });
 });

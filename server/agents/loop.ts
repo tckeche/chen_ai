@@ -1,6 +1,6 @@
 import type { Debrief, TranscriptKind } from "../../shared/types.js";
 import type { Sandbox } from "../runner/types.js";
-import type { ModelSession, Turn } from "./types.js";
+import type { ModelSession, SendInput, Turn } from "./types.js";
 
 export function agentSystemPrompt(workdir: string): string {
   return [
@@ -49,6 +49,37 @@ export interface LoopResult {
   debrief: Debrief | null;
 }
 
+const RETRY_WAITS_SEC = [10, 30, 60, 120];
+
+/** Rate limits and overloads are normal when eight agents run at once. Wait and try again. */
+function isTransient(err: unknown): boolean {
+  const status = (err as { status?: number })?.status;
+  if (status === 429 || status === 408 || status === 409 || (typeof status === "number" && status >= 500)) return true;
+  return status === undefined && /timeout|timed out|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|socket|network|overloaded/i.test(String((err as Error)?.message));
+}
+
+export async function sendWithRetry(ctx: Pick<LoopContext, "session" | "signal" | "emit">, input: SendInput, waits = RETRY_WAITS_SEC): Promise<Turn> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await ctx.session.send(input);
+    } catch (err) {
+      if (!isTransient(err) || attempt >= waits.length || ctx.signal.aborted) throw err;
+      await ctx.emit("system", `The model's API was busy. Waiting ${waits[attempt]} seconds, then trying again.`);
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          ctx.signal.removeEventListener("abort", done);
+          resolve();
+        };
+        const timer = setTimeout(done, waits[attempt] * 1000);
+        ctx.signal.addEventListener("abort", done, { once: true });
+      });
+      // Cancelled while waiting: do not start another paid request.
+      if (ctx.signal.aborted) throw err;
+    }
+  }
+}
+
 const secondsLeft = (deadline: number) => Math.floor((deadline - Date.now()) / 1000);
 
 export async function runAgent(ctx: LoopContext): Promise<LoopResult> {
@@ -56,7 +87,7 @@ export async function runAgent(ctx: LoopContext): Promise<LoopResult> {
   let commands = 0;
   let stop: LoopResult["stop"] = "done";
   let pending: { id: string; output: string }[] = [];
-  let turn: Turn = await ctx.session.send({ text: ctx.instruction });
+  let turn: Turn = await sendWithRetry(ctx, { text: ctx.instruction });
 
   for (;;) {
     turns++;
@@ -72,7 +103,7 @@ export async function runAgent(ctx: LoopContext): Promise<LoopResult> {
         stop = "turns";
         break;
       }
-      turn = await ctx.session.send({ text: "Your last message was cut off. Continue from where you stopped." });
+      turn = await sendWithRetry(ctx, { text: "Your last message was cut off. Continue from where you stopped." });
       continue;
     }
 
@@ -113,7 +144,7 @@ export async function runAgent(ctx: LoopContext): Promise<LoopResult> {
       stop = "turns";
       break;
     }
-    turn = await ctx.session.send({ results: pending });
+    turn = await sendWithRetry(ctx, { results: pending });
     pending = [];
   }
 
@@ -123,7 +154,7 @@ export async function runAgent(ctx: LoopContext): Promise<LoopResult> {
   // Ask for the debrief before the score is known, so it is the agent's own impression.
   let debrief: Debrief | null = null;
   try {
-    const reply = await ctx.session.send({ results: pending, text: DEBRIEF_PROMPT });
+    const reply = await sendWithRetry(ctx, { results: pending, text: DEBRIEF_PROMPT }, [10, 30]);
     debrief = parseDebrief(reply.text);
     if (debrief) await ctx.emit("debrief", debrief.summary);
   } catch {
